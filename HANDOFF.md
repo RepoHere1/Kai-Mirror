@@ -6,6 +6,48 @@ complete memory. Read both top to bottom before touching anything.**
 
 ---
 
+## SESSION ADDENDUM 2026-11-14 ~20:15Z — "do 1 through 7" deployed (boots 163-165, pid 2900)
+
+Operator ordered trade ideas #1-#7 from the leaderboard research. All seven are
+LIVE on the dry server (`server.js`, `certainty.js`, new `arb.js`, `config.json`):
+
+1. **Certainty widening** — `CERTAINTY_COINS` now includes KXHYPE (hourly); runtime
+   config: max_concurrent 10, |z|≥3, τ 10–180s, NEW feed-age gate ≤2000ms at order
+   time (`certainty_feed_stale_refused` events). Config lives in **config.json**
+   (it overrides state.runtime at EVERY boot — state.json-only edits get reverted).
+2. **Cross-book arb LOGGER** — `arb.js`, every 60s, `/api/arb`. Kalshi KXBTCD/KXETHD
+   rungs vs Polymarket gamma. NEVER places orders. Live finding: all 12 open PM
+   crypto strike markets are TOUCH contracts ("dip to $X") — different events from
+   Kalshi close-based rungs, so they are counted as `pm_touch_style_unpairable`,
+   never paired. Zero fake arbs. `matched` will move only if PM lists close-based books.
+3. **Lottery lane** — buys NO 0.95–0.985 on ≥5σ far rungs (daily ladders + KXHYPE),
+   strategy `lottery`, $1.05 extremes cap (1 contract), 6h per-rung cooldown,
+   facts-failures retry instead of burning cooldown, REST-basis quote at order time
+   (far rungs have no live print tape; ws-basis STALE would refuse everything).
+   `/api/lottery`, toggle POST `/api/lottery/toggle`. FIRST 2 ENTRIES BOOKED:
+   KXBTCD-26NOV1416-T66099.99 + 26NOV1417-T66499.99, NO @0.95, qty 1, fee $0.01.
+4. **Whale logger** — volume-delta detection over the series scans we already pay
+   for (`/markets/{t}/trades` 404s on this host). 7 series, 60s deltas,
+   min $5k. `/api/whales`. First hour already caught: 460,840 contracts (~$327k)
+   in one 60s delta on KXBTC15M-26NOV141515-15 (the live decision window).
+5. **Sniper tier** — inside the certainty pass: |z|≥4 && τ≤150s books as strategy
+   `sniper` (separate ledger identity, same $1.05 cap, counted in the lane's cap).
+6. **Taker conversion** — bar 5¢→4¢ (`state.runtime.taker_min_edge`), −1¢ more in
+   good hours, every conversion logged as `taker_conversion` for the maker/taker ledger.
+7. **Hour-cell sizing** — `good_utc [13,15,16,20]` (detective 2026-11-14 refresh;
+   21Z is +EV but stays BLOCKED by the trading-hours law, which wins): certainty cap
+   ×1.5, lottery +2, taker −1¢ during good hours. Per-order cap laws untouched.
+
+LAW FILE: OPERATOR_LAWS.md 2026-11-14 amendment extended to the extremes-harvest
+set {certainty, sniper, lottery} — all "one contract >$0.50 on a decided outcome",
+loss bound = one entry cost. Everything else stays $0.50.
+
+WATCH NEXT: lottery settlements (2 open), certainty/sniper entries at the next
+15m windows with the widened scan, whale prints as confirmation signal, arb
+`matched` if PM ever lists close-based books. Uncommitted (git is manual).
+
+---
+
 ## 0. What happened
 
 The operator moved this project off the old PC (it was hard-killing node processes,

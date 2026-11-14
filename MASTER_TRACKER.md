@@ -455,3 +455,162 @@ PROOF (controlled failure test, this machine, 2026-11-03):
   DRY back: boots=28, safe_mode=False, source=primary, ALL 9 LANES RUNNING and
   every risk gate intact (floor 0.50, caps 0.70, fair floor 0.62, edge 0.30,
   clip 3) - a hard death no longer disarms the machine.
+
+WIN/LOSS MINING (2026-11-11, operator order "work on your winning losing
+trades") - full ledger sliced by strategy/asset/price/edge/hour/era via
+_probe_winloss.js (gitignored probe; re-run after more settles).
+
+  POST-LAW SETTLED FACTS (all_no book n=309 settled + engine book n=415):
+  * CERTAINTY is the best strategy on the books: 27 settled, 66.7% WR,
+    +$6.59, avg +24.4c/contract. ACTION: certainty.max_concurrent 4 -> 8
+    (hot-applied via POST /api/config; per-order size untouched - data-buy
+    doctrine intact).
+  * hyperliquid_1h_updown REFUTED: 0/6 lifetime; five YES "HYPE above 71.x"
+    entries TODAY (03:11-14:02Z) all settled to zero, $-1.87, rode a one-way
+    HYPE slide all day. Rehab can't catch it (n=5 too small). ACTION:
+    operator-button stop via /api/strategy/toggle (OPERATOR_LAW_ENFORCED,
+    running=false persisted; keepalive watchdog unaffected - the toggle's
+    exterminator only kills legacy monitor.js supervisors).
+  * Engine NO side carries the book: +$21.18 (n=369, 50.1%) vs YES +$0.68
+    (n=46, 43.5%) - YES entries are noise, not bleed. Left running.
+  * all_no price zones POST-law invert the old evidence-zone lore (old table
+    was stop_loss-era contaminated): 0.6-0.7 NO entries 79.7% WR +$14.09
+    (n=74) while 0.4-0.6 bleeds (-$11.24 / -$7.87). Claimed edge .10-.20 is
+    fiction (-$10.03, 47.5%) - matches the vaccine's 11 overstated buckets.
+    all_no stays entry-stopped (operator's maker-edge kill); shadows keep
+    collecting. Evidence banked for any future re-arm debate.
+  * Hour hole (all_no only): UTC h8-h9 (local midnight-1am) 0-35% WR,
+    -$19.54 combined. Moot while all_no is stopped; recheck if re-armed.
+  * Lane ladders, settled + last-48h: hyperliquid_updown (HYPE 15m) +$7.55
+    (+$6.59 48h) and xrp_updown +$8.12 (+$5.36 48h) lead; btc_updown woke up
+    (+$8.52 48h @58.9%); eth lanes recovering post-rehab-halt. REHAB halts
+    (eth_updown, btc_1h_updown) stand - rehab owns those buttons.
+  * Harvester: 16 filled, 0 settled - EV verdict pending; NO-bid shadows in
+    the tape mostly settling WIN. No action until settles exist.
+
+HYPERLIQUID_1H BRAIN REWIRE (2026-11-11, operator order: find the fundamental
+flaw, rewire, re-arm). Diagnosis from the 6 losers walked through the code:
+
+  * ROOT CAUSE - HORIZON BLINDNESS. brain_dry.fairValues drift mu comes from
+    the last 20 spot ticks (~1-2 min, shrunk 0.5) + a perp tilt that LAGS
+    price (positive funding in a grind-down tilts the model INTO the falling
+    side). At 15m, drift ~ noise: the driftless gaussian is honest and the
+    HYPE 15m sibling wins (+$7.55). At 1h+ on sigma*sqrt(tau), spot barely
+    above strike still prices fairYes ~0.60 while the trend-aware market bids
+    YES 0.30 - the model called that a 30c "edge" six times; the market was
+    right 6/6. evaluate() picks the BEST-edge side, which in a trend is
+    always the side the trend is killing (its bid collapsed) - a systematic
+    trend-fader, hence 6/6 YES into a one-way slide.
+  * AGGRAVATORS: no momentum confirmation on the lane path (the noBook
+    2026-11-04 "losers were reversals" law never reached engineTick), maker
+    bids resting 180s filled by adverse selection (FILLSIM fills when sellers
+    punch through the bid), brand-new KXHYPE series = cold vaccine buckets
+    (nothing settled to veto with), lane min_edge 0.0005 = no requirement.
+
+  REWIRE (all four knobs keyed to the LANES registry entry - code-only, so
+  state.json cannot shadow them, and every other lane is byte-identical):
+    trendGate: true    - block YES when spot fell > 0.5*sigma*sqrt(win) over a
+                         horizon-scaled window (25% of tau, clamped 1-15 min),
+                         block NO on the mirror case. The transplanted noBook
+                         law. server.js engineTick TREND GATE block.
+    maxTauSec: 7200    - activeQuote never returns rungs >2h out (KXHYPE
+                         lists 5-hour contracts; the old picker scored them).
+    minEdgeFloor: 0.01 - real 1c edge minimum overrides the 0.05c config.
+    makerTtlSec: 60    - resting bids die in 60s; a slide that starts
+                         mid-rest cannot adversely fill a stale bid, and the
+                         re-placed bid must re-pass the trend gate.
+
+  RE-ARMED by express operator order (toggle running=true, law enforced).
+  Proof of life, first ticks: picks the ~1h rung (inside tau cap), refuses
+  it correctly - "probability floor (0.26 < 0.6)" on a below-strike rung the
+  old brain would have bought. The verdict that matters: settled outcomes
+  from here. node --check clean; server restarted (boots 139, primary,
+  safe_mode false). LIVE twin untouched (book idle by law).
+
+MORE GREEN (2026-11-11 evening, operator order "keep working on getting more
+GREEN on the .\tapes"). Three moves, all evidence-first:
+
+  * SHADOW-YES ACQUITTED (audit before surgery): the calibration ledger
+    (trading.db, _probe_shadows.js) shows all_no YES shadows are the
+    GREENEST slice (n=298, 60.4% wr, +$18.55) while the NO twin is net red
+    (n=1053, 42.6%, -$5.06). The recent YES losses on the tape are noise in
+    a winning slice - allow_yes stays TRUE. (Reverse conclusion of the
+    hypothesis; counting first prevented cutting the best organ.)
+  * BACKTEST V2 (strategies/near_expiry.js): parent near_expiry_certainty's
+    own per-series table convicted KXHYPE-hourly (n=223, ev -0.037, -$8.20
+    of the parent's -$8.94) + KXBTC15M/KXXRP15M; ETH15M/HYPE15M/BTCD/ETHD/
+    XRPD were positive at avg <= 0.93. v2 = same rules + convicted-series
+    exclusion + ask<=0.93 cap. Derived in-window - the strategy file carries
+    the honesty note (hypothesis-grade PROVEN, live certainty lane is the
+    out-of-sample test). Warm rerun launched (pid 12660, stdout ->
+    backtest_progress.log so the tape's BACKTEST RUNNING line finally
+    lights; window slid to Oct29->Nov12 = one fresh day beyond derivation).
+    Tape BACKTEST line goes Green when >= 1 strategy is PROVEN
+    (n>=50 && ev>0 && wilson_lo>avg_price).
+  * HARVESTER ZOMBIE SWEEP (server.js): harvester positions settled ONLY
+    via the status=open scan - markets finalizing during a scan gap/restart
+    were never seen again (16 positions "open" forever, "settled 0",
+    EV/contract n/a on the tape). New 60s sweep polls each open position's
+    market directly (quoteForTicker, same truth source as the dry book's
+    markDryPositions) and settles via HARVEST/CALIB.settleResult. First
+    pass settled all 16: 6 wins, net -$0.88 (truth: Nov-10 daily NOs lost;
+    the 15m fills mostly won). The harvester's hourly line now prints real
+    EV/wr instead of n/a, and every future fill settles ~1min after
+    finalize. Verdict before action, red included.
+
+DEATH + AUTOPSY (2026-11-11 ~20:00, "you committed suicide again"): the
+uncapped backtest (992s warm run) ran while the mirror was booting its
+calibration backfills -> 7.9G box hit the commit limit -> mirror stalled,
+keepalive relaunched 3x (boots 140->143) -> BOTH operator tape windows died
+in the storm. The backtest itself survived and finished cleanly ("wrote
+backtest_results.json in 992s"); the visible deaths were the tapes + the
+boot churn. FIXES: (1) ops/backtest.ps1 launcher - heap-caps the backtest
+at 1024MB (same law kctl applies to servers: mirror 1536/live 1024) and
+tees stdout to backtest_progress.log; future backtests run through it.
+(2) Both tapes relaunched detached (visible windows). Server stable since
+20:00 (b143, vaccine READY, heap 43m, no strikes). Standing memory note:
+chrome ~1.5G + 3 cline IDE procs ~2.5G commit are the resident pigs - my
+own processes are the largest fixed cost on this box; run heavy jobs
+sequentially, not during server boots.
+
+  BACKTEST V2 VERDICT (the payoff line): near_expiry_certainty_v2 =
+  UNPROVEN n=29 (wr 96.5%, ev +$0.076/trade, +$2.21). The 0.93 ask cap
+  cut the sample below the n>=50 bar; series filter alone was n=88/ev
+  +0.0436/wilson_lo 0.9209 vs avg 0.9234. Direction CONFIRMED positive,
+  proof short on sample. Deliberate choice: NOT loosening the cap to
+  0.94 just to flip the verdict - that is curve-fitting the bar. The
+  window slides; more settled days at 0.93 either prove it honestly or
+  kill it. Parent near_expiry_certainty confirmed LOSING (n=410, -$9.74)
+  - KXHYPE-hourly conviction holds.
+
+LANE WIN-RATE RECKONING (2026-11-11 night, operator order "deal with your
+win rates"). _probe_lanewr.js mined the engine book per lane, whole-life
+and post-law:
+
+  * POST-LAW the book is genuinely green: btc_updown +$10.52/104 (53.8%),
+    xrp_updown +$8.65/102, hyperliquid_updown +$8.72/60 (58.3%, best ev
+    +14.5c), eth_1h_updown +$3.97/78, eth_updown +$2.04/45, xrp_1h_updown
+    +$1.10/4 (thin, cheap, left alone). Keepers, untouched.
+  * STOPPED: btc_1h_updown (KXBTCD daily) - the ONLY whole-life red lane
+    (-$2.93/43, ev -6.8c; post-law +0.9c/36 = statistical zero, se~8c).
+    Toggle /api/strategy/btc_1h_updown/toggle -> running=false (LAW
+    ENFORCED), zero open positions, no restart. Its 1h-brain siblings on
+    ETHD/XRPD print green, so this is a KXBTCD verdict, not a brain
+    blanket-verdict. Lane can return with a proven brain (rewire playbook
+    exists).
+  * hyperliquid_1h_updown post-rewire first blood: 2 settles, net +$0.33
+    (YES 0.32 won +$0.68; YES 0.35 lost -$0.35). Old brain's true record:
+    -$1.87 on the 5 pre-rewire settles. Rewire verdict so far: alive, not
+    bleeding. Stays on trial - settled outcomes decide.
+  * Harvester left alone: n=16/- $0.88 is too thin for series surgery and
+    state keeps stats only (no closed history). The zombie sweep makes
+    every future settle count now.
+
+  Running lanes after the reckoning: btc,eth,xrp_updown + eth,xrp_1h +
+    hyperliquid + hyperliquid_1h + certainty (8-concurrent, green engine
+    book). Stopped: btc_1h_updown, all_no_markets.
+
+
+
+
+

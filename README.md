@@ -44,6 +44,9 @@ real money. Evidence earned here is the only path to live promotion
 ```powershell
 # canonical control
 powershell -File ops/kctl.ps1 mirror restart
+# root operator handle (process control via kctl + lane on/off)
+.\kai.ps1              # status: server + all lanes
+.\kai.ps1 on | off     # all lanes on/off (or one: .\kai.ps1 on btc_updown)
 # dashboard
 http://127.0.0.1:8787/
 # end-to-end check against the RUNNING server

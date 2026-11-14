@@ -785,6 +785,160 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   </div>
 </div>
 
+<!-- ============ subsystem lane (operator order 2026-11-14 "do 1 through 7") ============ -->
+<!-- Four new machines went live on 2026-11-14: the widened certainty scan with its
+     sniper tier (#1/#5), the cross-book arb LOGGER (#2 - it never orders), the
+     lottery lane buying NO on >=5-sigma far rungs (#3), and the whale-flow logger
+     (#4). Plus two runtime laws with visible state: the taker bar (#6) and the
+     hour-cell boost (#7). This panel is their surface - read-only numbers plus
+     the operator toggles, same as every other lane on this page. -->
+<div class="panel" id="subsystemsPanel" style="margin-bottom:12px">
+  <div class="ph">
+    <h2>Subsystem lane &mdash; order #1&ndash;#7 (2026-11-14)</h2>
+    <span class="note">
+      certainty scan &middot; arb logger &middot; lottery &middot; whale flow
+      &middot; synced <span id="subSynced">never</span>
+    </span>
+    <span class="bar">
+      <span class="tag" id="subTakerBar" title="runtime.taker_min_edge - the edge at which resting orders convert to takers (#6)">taker bar: &hellip;</span>
+      <span class="tag" id="subHourBoost" title="trading_hours: good_utc boosts caps/taker bar; blocked_utc always wins (#7)">hour boost: &hellip;</span>
+    </span>
+  </div>
+  <div class="pb">
+    <div class="cards">
+
+      <!-- #1 + #5: certainty scan + sniper tier (read-only validator) -->
+      <div class="card" style="cursor:default" id="card-sub-certainty">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Certainty Scan (#1) + Sniper tier (#5)</div>
+            <div class="mono cname">certainty-scan &middot; read-only</div>
+          </div>
+          <span class="pill ok" id="pill-sub-certainty"><span class="dot pulse"></span>live</span>
+        </div>
+        <div class="cproof mono" id="sub-cert-proof">proof: &hellip;</div>
+        <div class="cstats">
+          <div><b id="sub-cert-scanned">-</b><span>scanned</span></div>
+          <div><b id="sub-cert-survivors">-</b><span>z-survivors</span></div>
+          <div><b id="sub-cert-cands">-</b><span>candidates</span></div>
+          <div><b id="sub-cert-entries">-</b><span>lane entries</span></div>
+        </div>
+        <div class="scroll" style="max-height:150px">
+          <table><thead><tr><th>Candidate</th><th class="num">&tau;</th><th class="num">z</th><th class="num">pNO</th><th class="num">ask</th><th class="num">marg</th></tr></thead>
+          <tbody id="sub-cert-body">
+            <tr><td colspan="6" class="empty">Loading&hellip;</td></tr>
+          </tbody></table>
+        </div>
+        <div class="cfoot">
+          <span class="mono" style="color:var(--faint)">|z|&ge;<span id="sub-cert-minz">3</span> &middot; sniper |z|&ge;<span id="sub-cert-snz">4</span> &amp; &tau;&le;<span id="sub-cert-snt">150</span>s &middot; feed&le;<span id="sub-cert-feed">2</span>s</span>
+          <span class="bar" onclick="event.stopPropagation()">
+            <button onclick="refreshSubsystems(true)">RESCAN</button>
+          </span>
+        </div>
+      </div>
+
+      <!-- #3: lottery lane -->
+      <div class="card" style="cursor:default" id="card-sub-lottery">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Lottery Lane (#3)</div>
+            <div class="mono cname">NO 0.95&ndash;0.985 on &ge;5&sigma; rungs</div>
+          </div>
+          <span class="pill ok" id="pill-sub-lottery"><span class="dot pulse"></span>armed</span>
+        </div>
+        <div class="cproof mono" id="sub-lot-proof">proof: &hellip;</div>
+        <div class="cstats">
+          <div><b id="sub-lot-entries">-</b><span>entries</span></div>
+          <div><b id="sub-lot-open">-</b><span>open now</span></div>
+          <div><b id="sub-lot-cap">-</b><span>cap (boosted)</span></div>
+          <div><b id="sub-lot-cands">-</b><span>cands/pass</span></div>
+        </div>
+        <div class="scroll" style="max-height:150px">
+          <table><thead><tr><th>Last entry</th><th class="num">px</th><th class="num">prob</th><th class="num">z</th><th class="num">&tau;</th><th class="num">fee</th></tr></thead>
+          <tbody id="sub-lot-body">
+            <tr><td colspan="6" class="empty">No entry yet.</td></tr>
+          </tbody></table>
+        </div>
+        <div class="cfoot">
+          <span class="mono" style="color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%" id="sub-lot-skip"></span>
+          <span class="bar" onclick="event.stopPropagation()">
+            <button id="btn-sub-lottery" onclick="toggleSubsystem('lottery')">Stop</button>
+          </span>
+        </div>
+      </div>
+
+      <!-- #2: arb logger -->
+      <div class="card" style="cursor:default" id="card-sub-arb">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Cross-book Arb Logger (#2)</div>
+            <div class="mono cname">Kalshi rungs vs Polymarket &middot; NEVER ORDERS</div>
+          </div>
+          <span class="pill ok" id="pill-sub-arb"><span class="dot pulse"></span>logging</span>
+        </div>
+        <div class="cproof mono" id="sub-arb-proof">proof: &hellip;</div>
+        <div class="cstats">
+          <div><b id="sub-arb-matched">-</b><span>matched</span></div>
+          <div><b id="sub-arb-gaps">-</b><span>gaps</span></div>
+          <div><b id="sub-arb-rungs">-</b><span>K rungs</span></div>
+          <div><b id="sub-arb-pm">-</b><span>PM rows</span></div>
+        </div>
+        <div class="scroll" style="max-height:150px">
+          <table><thead><tr><th>Gap log (fee-adj)</th><th class="num">edge</th><th class="num">lock&asymp;</th></tr></thead>
+          <tbody id="sub-arb-body">
+            <tr><td colspan="3" class="empty">No gaps logged (expected - PM touch rows are unpairable by law).</td></tr>
+          </tbody></table>
+        </div>
+        <div class="cfoot">
+          <span class="mono" style="color:var(--faint)" id="sub-arb-note">unpairable touch rows: -</span>
+          <span class="bar" onclick="event.stopPropagation()">
+            <button id="btn-sub-arb" onclick="toggleSubsystem('arb')">Stop</button>
+          </span>
+        </div>
+      </div>
+
+      <!-- #4: whale flow -->
+      <div class="card" style="cursor:default" id="card-sub-whales">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Whale Flow Logger (#4)</div>
+            <div class="mono cname">volume deltas over polled series &middot; logger only</div>
+          </div>
+          <span class="pill ok" id="pill-sub-whales"><span class="dot pulse"></span>watching</span>
+        </div>
+        <div class="cproof mono" id="sub-wh-proof">proof: &hellip;</div>
+        <div class="cstats">
+          <div><b id="sub-wh-total">-</b><span>prints total</span></div>
+          <div><b id="sub-wh-tracked">-</b><span>tracked</span></div>
+          <div><b id="sub-wh-series">-</b><span>series</span></div>
+          <div><b id="sub-wh-min">-</b><span>min $</span></div>
+        </div>
+        <div class="scroll" style="max-height:150px">
+          <table><thead><tr><th>Print</th><th>series</th><th class="num">contracts</th><th class="num">~USD</th></tr></thead>
+          <tbody id="sub-wh-body">
+            <tr><td colspan="4" class="empty">Loading&hellip;</td></tr>
+          </tbody></table>
+        </div>
+        <div class="cfoot">
+          <span class="mono" style="color:var(--faint)">60s deltas &middot; &ge;$5k = print</span>
+          <span class="bar" onclick="event.stopPropagation()">
+            <button id="btn-sub-whales" onclick="toggleSubsystem('whales')">Stop</button>
+          </span>
+        </div>
+      </div>
+
+    </div>
+    <p class="note" style="margin-top:10px;color:var(--faint);font-size:11px">
+      Orders #1&#8211;#7 from 2026-11-14: certainty widened (KXHYPE, |z|&ge;3, &tau;10&ndash;180s, feed-age gate),
+      arb logger (logger-first: raw gap, lock cost estimate, fee-adjusted edge), lottery lane
+      ($1.05 extremes cap &rarr; 1 contract, loss bound = entry cost), whale volume-delta logger
+      (free - reuses series scans), sniper tier inside the certainty pass, taker bar 5&cent;&rarr;4&cent;
+      (&minus;1&cent; in good hours), hour boost (caps &times;1.5/+2 in good hours; blocked-hours law always wins).
+      In-memory maps (lottery tries, whale baselines) reset on restart by design.
+    </p>
+  </div>
+ </div>
+
 <!-- ============ feeds + account ============ -->
 <!-- Sits directly under the strategy cards and above the DRY account. The feed
      tells you what the market is doing right now; the account tells you what the
@@ -1952,6 +2106,198 @@ async function refreshLlmUsage() {
     + '<td class="mono" style="color:var(--faint)">' + esc(x.last_at) + '</td></tr>'
   ).join('');
 }
+
+// ---------------------------------------------------------------------------
+// SUBSYSTEM LANE (operator order 2026-11-14 "do 1 through 7") - the panel above
+// the feeds section. Polls the four read-only subsystem surfaces plus /api/config
+// for the two runtime laws (#6 taker bar, #7 hour boost) on its OWN 15s clock:
+// refresh() fires on every SSE snapshot (~2s) and these endpoints do not need to
+// be hit that hard. Toggles follow the operator-button law: paint intent
+// instantly, reconcile from the server's reply.
+// ---------------------------------------------------------------------------
+let subReq = 0;
+
+function subSet(id, v) { const el = $(id); if (el) el.textContent = v; }
+function subPill(id, on, onText, offText) {
+  const el = $(id);
+  if (!el) return;
+  el.className = 'pill ' + (on ? 'ok' : 'no');
+  el.innerHTML = on ? '<span class="dot pulse"></span>' + onText : offText;
+}
+function subAgo(iso) {
+  if (!iso) return 'never';
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  return s + 's ago';
+}
+
+function paintSubsystems(d) {
+  const scan = d.scan || {}, lane = scan.lane || {}, cfg = (scan.cfg || {});
+  // #1/#5 certainty scan
+  subSet('sub-cert-scanned', num(scan.scanned));
+  subSet('sub-cert-survivors', num(scan.z_survivors));
+  subSet('sub-cert-cands', num(scan.candidates ? scan.candidates.length : 0));
+  subSet('sub-cert-entries', num(lane.entries));
+  subSet('sub-cert-minz', num(cfg.min_z));
+  subSet('sub-cert-snz', num(cfg.sniper_min_z));
+  subSet('sub-cert-snt', num(cfg.sniper_max_tau_sec));
+  subSet('sub-cert-feed', num((cfg.max_feed_age_ms || 0) / 1000));
+  subPill('pill-sub-certainty', lane.running !== false, 'live', 'stopped');
+  const hbm = (lane.heartbeat ? Math.max(0, Math.round((Date.now() - new Date(lane.heartbeat).getTime()) / 1000)) : null);
+  subSet('sub-cert-proof', 'proof: ' + (lane.heartbeat ? 'beat ' + hbm + 's ago' : 'never')
+    + ' \u00b7 ' + num(lane.last_scan && lane.last_scan.scanned) + ' scanned'
+    + (lane.last_skip ? ' \u00b7 ' + String(lane.last_skip).slice(0, 60) : ''));
+  const body = $('sub-cert-body');
+  if (body) {
+    const cands = (scan.candidates || []).slice(0, 6);
+    if (!cands.length) {
+      body.innerHTML = '<tr><td colspan="6" class="empty">No candidate right now - ' +
+        esc(String(lane.last_skip || ('scanned ' + num(scan.scanned) + ' markets'))) + '</td></tr>';
+    } else {
+      body.innerHTML = cands.map(c => {
+        const tau = c.tau_sec != null ? c.tau_sec : c.tau;
+        const snip = Math.abs(Number(c.z)) >= (cfg.sniper_min_z || 4) && Number(tau) <= (cfg.sniper_max_tau_sec || 150);
+        return '<tr><td class="mono" title="' + esc(c.ticker) + '">' + esc(String(c.ticker || '').slice(0, 22)) +
+          (snip ? ' <span class="tag">SNIPER</span>' : '') + '</td>' +
+          '<td class="num">' + num(tau) + 's</td>' +
+          '<td class="num">' + num(c.z) + '</td>' +
+          '<td class="num">' + num(c.pNo) + '</td>' +
+          '<td class="num">' + num(c.no_ask) + '</td>' +
+          '<td class="num">' + num(c.margin) + '</td></tr>';
+      }).join('');
+    }
+  }
+
+  // #3 lottery
+  const lot = (d.lottery && d.lottery.state) || {}, lcfg = (d.lottery && d.lottery.config) || {};
+  subSet('sub-lot-entries', num(lot.entries));
+  subSet('sub-lot-open', num(lot.open_now));
+  const cap = (lot.last_scan && lot.last_scan.cap) || lcfg.max_concurrent || 6;
+  subSet('sub-lot-cap', num(cap));
+  subSet('sub-lot-cands', num(lot.last_scan && lot.last_scan.candidates));
+  const lotOn = lot.enabled !== false && lcfg.enabled !== false;
+  subPill('pill-sub-lottery', lotOn, 'armed', 'off');
+  const lotBtn = $('btn-sub-lottery'); if (lotBtn) lotBtn.textContent = lotOn ? 'Stop' : 'Start';
+  subSet('sub-lot-proof', 'proof: scan ' + subAgo(lot.last_scan_at));
+  subSet('sub-lot-skip', lot.last_skip ? esc(String(lot.last_skip).slice(0, 70)) : '');
+  const lbody = $('sub-lot-body');
+  if (lbody) {
+    const e = lot.last_entry;
+    if (!e) {
+      lbody.innerHTML = '<tr><td colspan="6" class="empty">No entry yet.</td></tr>';
+    } else {
+      lbody.innerHTML = '<tr><td class="mono" title="' + esc(e.market_id) + '">' + esc(String(e.market_id).slice(0, 22)) +
+        '</td><td class="num">' + num(e.px) + '</td><td class="num">' + num(e.prob) + '</td>' +
+        '<td class="num">' + num(e.z) + '</td><td class="num">' + num(e.tau) + 's</td>' +
+        '<td class="num">' + money(e.fee) + '</td></tr>';
+    }
+  }
+
+  // #2 arb logger
+  const arb = d.arb || {}, asc = arb.last_scan || {};
+  subSet('sub-arb-matched', num(asc.matched));
+  subSet('sub-arb-gaps', num(asc.gaps));
+  subSet('sub-arb-rungs', num(asc.kalshi_rungs));
+  subSet('sub-arb-pm', num(asc.pm_rows));
+  const arbOn = arb.enabled !== false;
+  subPill('pill-sub-arb', arbOn, 'logging', 'off');
+  const arbBtn = $('btn-sub-arb'); if (arbBtn) arbBtn.textContent = arbOn ? 'Stop' : 'Start';
+  subSet('sub-arb-proof', 'proof: scan ' + subAgo(arb.last_scan_at) + (asc.error ? ' \u00b7 ERROR: ' + esc(String(asc.error).slice(0, 50)) : ''));
+  subSet('sub-arb-note', 'unpairable touch rows: ' + num(asc.pm_touch_style_unpairable));
+  const abody = $('sub-arb-body');
+  if (abody) {
+    const gaps = (arb.gaps_last_20 || []).slice(0, 5);
+    if (!gaps.length) {
+      abody.innerHTML = '<tr><td colspan="3" class="empty">' + (asc.error
+        ? 'scan error - see proof line'
+        : 'No gaps logged (expected - PM touch rows are unpairable by law).') + '</td></tr>';
+    } else {
+      abody.innerHTML = gaps.map(g => '<tr><td class="mono" title="' + esc(g.kalshi || g.ticker || '') + '">' +
+        esc(String(g.kalshi || g.ticker || '').slice(0, 26)) + '</td>' +
+        '<td class="num ' + sgn(g.edge_fee_adj != null ? g.edge_fee_adj : g.edge) + '">' + num(g.edge_fee_adj != null ? g.edge_fee_adj : g.edge) + '</td>' +
+        '<td class="num">' + num(g.lock_cost != null ? g.lock_cost : g.lock) + '</td></tr>').join('');
+    }
+  }
+
+  // #4 whales
+  const wh = d.whales || {}, wsc = wh.last_scan || {}, wcfg = wh.config || {};
+  subSet('sub-wh-total', num(wh.prints_total));
+  subSet('sub-wh-tracked', num(wsc.tracked));
+  subSet('sub-wh-series', num(wsc.series));
+  subSet('sub-wh-min', num(wcfg.min_usd || wsc.min_usd));
+  const whOn = wh.enabled !== false;
+  subPill('pill-sub-whales', whOn, 'watching', 'off');
+  const whBtn = $('btn-sub-whales'); if (whBtn) whBtn.textContent = whOn ? 'Stop' : 'Start';
+  subSet('sub-wh-proof', 'proof: scan ' + subAgo(wh.last_scan_at) + ' \u00b7 prints this pass: ' + num(wsc.prints));
+  const wbody = $('sub-wh-body');
+  if (wbody) {
+    const prints = (wh.prints_last_50 || []).slice(0, 6);
+    if (!prints.length) {
+      wbody.innerHTML = '<tr><td colspan="4" class="empty">No prints yet this deploy.</td></tr>';
+    } else {
+      wbody.innerHTML = prints.map(p => '<tr><td class="mono" title="' + esc(p.market_id) + '">' +
+        esc(String(p.market_id).slice(0, 24)) + '</td>' +
+        '<td>' + esc(p.series || '') + '</td>' +
+        '<td class="num">' + Number(p.contracts || 0).toLocaleString() + '</td>' +
+        '<td class="num">' + money(p.usd_est) + '</td></tr>').join('');
+    }
+  }
+
+  // #6 taker bar + #7 hour boost (from /api/config - same source as the editor)
+  const rt = (d.cfg && d.cfg.runtime) || {};
+  const thr = rt.trading_hours || {};
+  const hUtc = new Date().getUTCHours();
+  const blocked = (thr.blocked_utc || []).includes(hUtc);
+  const good = !blocked && (thr.good_utc || []).includes(hUtc);
+  subSet('subTakerBar', 'taker bar: ' + num(rt.taker_min_edge != null ? rt.taker_min_edge : 0.05) +
+    (good ? ' (\u22121\u00a2 now)' : ''));
+  subSet('subHourBoost', blocked
+    ? 'hour boost: BLOCKED ' + hUtc + 'Z (law wins)'
+    : (good ? 'hour boost: ON ' + hUtc + 'Z' : 'hour boost: off (' + hUtc + 'Z not a good cell)'));
+  subSet('subSynced', new Date().toLocaleTimeString());
+}
+
+async function refreshSubsystems(manual) {
+  if (document.hidden && !manual) return; // polite: no background polling
+  const req = ++subReq;
+  try {
+    const res = await Promise.all([
+      fetch('/api/certainty-scan').then(r => r.json()).catch(() => null),
+      fetch('/api/lottery').then(r => r.json()).catch(() => null),
+      fetch('/api/arb').then(r => r.json()).catch(() => null),
+      fetch('/api/whales').then(r => r.json()).catch(() => null),
+      fetch('/api/config').then(r => r.json()).catch(() => null),
+    ]);
+    if (req !== subReq) return; // a newer pass already painted
+    paintSubsystems({ scan: res[0], lottery: res[1], arb: res[2], whales: res[3], cfg: res[4] });
+    if (manual) note('subsystem lane resynced');
+  } catch (e) {
+    if (manual) note('subsystem refresh failed: ' + e.message);
+  }
+}
+
+// Operator toggles for the three ordered subsystems. Same law as the lane
+// buttons: paint the intent instantly, the server reply reconciles.
+async function toggleSubsystem(kind) {
+  const pillId = kind === 'lottery' ? 'pill-sub-lottery' : (kind === 'arb' ? 'pill-sub-arb' : 'pill-sub-whales');
+  const pillEl = $(pillId);
+  const isOn = pillEl ? !pillEl.className.includes('no') : true;
+  const want = !isOn;
+  const btn = $('btn-sub-' + kind); if (btn) btn.textContent = want ? 'Stop' : 'Start';
+  subPill(pillId, want, kind === 'lottery' ? 'armed' : (kind === 'arb' ? 'logging' : 'watching'), 'off');
+  try {
+    const r = await fetch('/api/' + kind + '/toggle', {
+      method: 'POST', headers: authHeaders(), body: JSON.stringify({ enabled: want }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.error) { note(kind + ' toggle failed: ' + (d.error || r.status)); }
+    else note(kind + ': ' + (want ? 'ON' : 'OFF') + ' applied');
+  } catch (e) { note(kind + ' toggle failed: ' + e.message); }
+  refreshSubsystems(true);
+}
+
+// Own 15s clock; first paint immediately (the panel exists above this script).
+refreshSubsystems();
+setInterval(() => refreshSubsystems(false), 15000);
 
 // --- DRY / DRY mode -----------------------------------------------------
 // The write token is embedded server-side so the controls work without a

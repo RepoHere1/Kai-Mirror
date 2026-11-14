@@ -43,6 +43,7 @@ const paperRebaseMod = require('./paper_rebase');
 const calibrationMod = require('./calibration');
 const harvesterMod = require('./harvester');
 const certainty = require('./certainty');
+const arbMod = require('./arb');
 const quote_stream = require('./quote_stream');
 const dataFacts = require('./data_facts');
 const { KalshiWS } = require('./kalshi_ws');
@@ -1052,6 +1053,22 @@ const CALIB = calibrationMod.create({ dbRun, dbAll, dbFile: DB_FILE, log: (k, o)
 // THE HARVESTER (2026-11-04): mass maker-order lane. Posts resting bids only
 // where the empirical ledger pays >= 8c edge with n>=50 proof; TTL-cancels.
 const HARVEST = harvesterMod.create({ CALIB, FILLSIM, getState: () => state, log: (k, o) => { try { log(k, o); } catch (e) {} }, persistTrade });
+// CROSS-BOOK ARB LOGGER (operator order 2026-11-14 "do 1 through 7", #2):
+// Kalshi ladder rungs vs Polymarket same-strike/same-day books, every 60s.
+// LOGS ONLY - never places, posts, or books an order. Evidence first: the
+// operator decides from the gap log whether a real cross-book lane exists.
+const ARB = arbMod.create({
+  marketsForSeries: (s, d) => marketsForSeries(s, d),
+  log: (k, o) => { try { log(k, o); } catch (e) {} },
+  getState: () => state,
+  withBudget,
+});
+// SUBSYSTEM BOOT STATE (harvester precedent - scanner-style subsystems, not
+// LANES-registry lanes; their enable flags are NOT ls.running and the
+// operator button law is untouched. Ordered ON by "do 1 through 7").
+if (!state.lottery) state.lottery = { enabled: true, entries: 0 };
+if (!state.arb) state.arb = { enabled: true, gaps: [] };
+if (!state.whales) state.whales = { enabled: true, log: [] };
 CALIB.init().catch((e) => { console.error('[calibration] boot failed:', e.message); });
 
 // ALPHA GATE (Mirror port 2026-11-07): same measured-verdict engine as LIVE.
@@ -1518,7 +1535,28 @@ async function quoteForTicker(ticker) {
   } catch (e) { return null; }
 }
 
+// REST-BASIS QUOTE (2026-11-14, lottery lane): same fetch as quoteForTicker
+// but WITHOUT the live-tick overlay, so the facts verdict is judged on the
+// freshness of the FETCH itself (observed_at, ~2s TTL cache) instead of the
+// age of the last live tick. On illiquid far rungs nobody prints for minutes,
+// so the ws-basis STALE veto (MAX_AGE_MS 15s) refuses every quote even though
+// the book we would actually lift was fetched this second. The overlay veto
+// stays for every liquid-book path; only the distance-trade lane uses this.
+async function quoteForTickerRest(ticker) {
+  try {
+    const r = await kalshi.get('/markets/' + ticker, { ttlMs: 2000 });
+    const m = r.data && r.data.market;
+    return recordFact(quoteFromMarket(m));
+  } catch (e) { return null; }
+}
+
 // ---------------------------------------------------------------------------
+// OPERATOR ORDER 2026-11-14 (OPERATOR_LAWS.md amendment): certainty-only cap
+// relief. The certainty lane buys near-certain contracts at $0.65-$0.99; one
+// can never fit the $0.50 data-buy cap, so the lane was structurally dead at
+// the booking site. $1.05 = one contract at up to $0.99 + the cent-rounded fee.
+const CERTAINTY_ORDER_CAP_DOLLARS = 1.05;
+
 function clipState() { return state.clip_state || (state.clip_state = { base: 3, max: 25, ratchet_until: 0 }); }
 function effectiveClip() {
   // OPERATOR ORDER 2026-11-04: every order is at most $0.50 (live AND dry).
@@ -2022,6 +2060,13 @@ async function engineTick() {
   for (const lane of list) {
     const ls = laneState(lane.name);
     if (!ls.running) continue;
+    // SCANNER LANES (all_no_markets, certainty) have no series and do not trade
+    // via engineTick - their own passes (runAllNoEngine / runCertaintyPass) own
+    // their ticks, skips, heartbeats and entries. activeQuote() on a series-less
+    // lane can only return 'no series', which stamped a fake verdict over the
+    // scanner's real one every tick (the 2026-11-14 status-table lie: all_no
+    // "0 entries / no series" while its scanner was alive and working).
+    if (!lane.seriesList || !lane.seriesList.length) continue;
     ls.last_tick = new Date().toISOString();
     const act = await activeQuote(lane);
     ls.last_series = act.series;
@@ -2166,8 +2211,16 @@ async function engineTick() {
       // paying the ask — and the ask stays inside the evidence price band —
       // take the liquidity now instead of resting behind it.
       const askPx = side === 'YES' ? q.yes_ask : q.no_ask;
+      // OPERATOR ORDER 2026-11-14 #6: the taker-fallback bar drops 5c -> 4c
+      // (runtime override: state.runtime.taker_min_edge). The 5c bar let real
+      // edges rot in the sim_unfilled pile; 4c still clears the ~1.7c fee with
+      // room, and every conversion is logged so the maker-vs-taker windows
+      // ledger can veto it with settled evidence. In proven-good hours (#7)
+      // the bar is 1c lower still.
+      const takerMin = Math.max(0.02, takerMinEdgeCfg() - (hourGoodUtc() ? 0.01 : 0));
       if (askPx != null && askPx > 0 && askPx < maxPrice && (askPx - price) <= 0.02
-          && cal.adjusted != null && (cal.adjusted - askPx) >= 0.05) {
+          && cal.adjusted != null && (cal.adjusted - askPx) >= takerMin) {
+        log('taker_conversion', { lane: lane.name, ticker: q.ticker, side, maker_bid: price, ask: askPx, adjusted: cal.adjusted, edge_after_ask: Number((cal.adjusted - askPx).toFixed(3)), bar: takerMin });
         const openedT = await openDryPosition(lane, q, side, askPx, fair, cal.adjusted - askPx, perSec);
         if (openedT) { ls.last_entry_at = Date.now(); ls.pending_edge = null; continue; }
       }
@@ -2867,7 +2920,7 @@ function antiBook(q, side, bid, fairSide, calIn, perSec, tau, sp) {
     });
     antiTried.set(q.ticker, Date.now());
     if (res && res.ok) {
-      ls.entries++; ls.last_edge = Number(edge.toFixed(4));
+      ls.last_edge = Number(edge.toFixed(4)); // entries counted at the booking site (createAllNoEntry)
       log('anti_model_entry', {
         market_id: q.ticker, side: antiSide, px: antiPrice, qty,
         faded: side + '@' + bid, claimed: Number(fairSide.toFixed(3)),
@@ -2914,7 +2967,25 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
   // dashboard entry booked qty=2 @ $0.56 ($1.12) at 01:30:26 while every
   // scanner path was already capped. The operator law is enforced HERE, at
   // the only booking site, so no caller can bypass it again.
-  const cap = effectiveClip();
+  // OPERATOR ORDER 2026-11-14 (OPERATOR_LAWS.md): the certainty lane buys
+  // near-certain contracts priced $0.65-$0.99 (min_prob 0.65, max_price 0.99).
+  // One such contract can never fit the $0.50 data-buy cap, so the lane was
+  // 100% dead at this booking site - every candidate refused "no contract
+  // fits" while its alpha verdict said 1 contract allowed. The operator
+  // granted a certainty-only cap of $1.05: one contract at up to $0.99 plus
+  // the cent-rounded entry fee. Every OTHER strategy stays under the $0.50
+  // law; qty is still floor(cap/price), so a price above the cap still
+  // refuses and nothing is ever forced.
+  // OPERATOR ORDER 2026-11-14 ("do 1 through 7", #3 + #5): the same $1.05
+  // extremes cap now covers the whole extremes-harvest family - they are all
+  // "one contract at a price > $0.50 on an outcome the passage of time has
+  // already decided", with the identical loss bound of one entry cost:
+  //   certainty - |z|>=3 near expiry (base lane)
+  //   sniper    - |z|>=4, <=150s left (the decided tier)
+  //   lottery   - >=5sigma far rungs, NO at 0.95-0.985 (order #3)
+  // Everything else stays under the $0.50 data-buy cap, unchanged.
+  const EXTREMES_CAP_STRATEGIES = new Set(['certainty', 'sniper', 'lottery']);
+  const cap = EXTREMES_CAP_STRATEGIES.has(x.strategy) ? Math.max(effectiveClip(), CERTAINTY_ORDER_CAP_DOLLARS) : effectiveClip();
   const cappedQty = Math.floor(cap / Math.max(0.01, entry_price));
   if (cappedQty < 1) {
     return { error: 'Entry refused: price $' + entry_price.toFixed(2) + ' > order cap $' + cap.toFixed(2) + ' (no contract fits)' };
@@ -2985,6 +3056,13 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
   // LIFETIME MARKET CAP bookkeeping: every booked entry counts, whatever
   // path created it (engine, manual, FILLSIM fill, harvester excluded).
   bumpMarketEntry(position.market_id);
+  // LANE ENTRY COUNTER AT THE BOOKING SITE (2026-11-14): the lane card's
+  // `entries` used to move only for engineTick lanes and certainty's own pass -
+  // all_no fills booked here (engine maker path, FILLSIM fills, dashboard)
+  // never counted, so the status table read "all_no 0 entries" over a
+  // 2,000+ entry book. Every booked open now counts exactly once, here
+  // (openDryPosition keeps its own bump - it is the other booking site).
+  try { const bls = laneState(position.strategy || 'all_no_markets'); if (bls) bls.entries++; } catch (e) { }
   save();
 
   return { ok: true, position, balance: book.balance };
@@ -3326,6 +3404,32 @@ if (p === '/api/alpha') {
   if (p === '/api/rehab') return json(res, REHAB.report());
   // THE HARVESTER, VISIBLE: resting-order stats, fill rate, settled EV.
   if (p === '/api/harvester') return json(res, HARVEST.snapshot());
+  // NEW SUBSYSTEM SURFACES (operator order 2026-11-14 "do 1 through 7"):
+  if (p === '/api/lottery') return json(res, { config: lotteryCfg(), state: lotteryPublic() });
+  if (p === '/api/arb') return json(res, ARB ? ARB.snapshot() : { error: 'arb module off' });
+  if (p === '/api/whales') return json(res, whalePublic());
+  if (p === '/api/lottery/toggle' && method === 'POST') {
+    const b = await readBody(req);
+    state.lottery = state.lottery || {};
+    state.lottery.enabled = !!(b && b.enabled);
+    save(); log('control', { action: 'lottery_toggle', enabled: state.lottery.enabled });
+    return json(res, { ok: true, enabled: state.lottery.enabled });
+  }
+  if (p === '/api/arb/toggle' && method === 'POST') {
+    const b = await readBody(req);
+    state.arb = state.arb || {};
+    state.arb.enabled = !!(b && b.enabled);
+    save(); log('control', { action: 'arb_toggle', enabled: state.arb.enabled });
+    return json(res, { ok: true, enabled: state.arb.enabled, snapshot: ARB ? ARB.snapshot() : null });
+  }
+  if (p === '/api/whales/toggle' && method === 'POST') {
+    const b = await readBody(req);
+    state.whales = state.whales || {};
+    state.whales.enabled = !!(b && b.enabled);
+    if (b && Number.isFinite(Number(b.min_usd))) state.whales.min_usd = Number(b.min_usd);
+    save(); log('control', { action: 'whales_toggle', enabled: state.whales.enabled, min_usd: state.whales.min_usd });
+    return json(res, { ok: true, state: whalePublic() });
+  }
   if (p === '/api/cache') return json(res, { ok: true, stats: kalshi.getCacheStats ? kalshi.getCacheStats() : { error: 'not available' } });
   if (p === '/api/cache' && method === 'POST') {
     const b = await readBody(req);
@@ -4061,6 +4165,10 @@ const CERTAINTY_COINS = [
   { asset: 'ETH-USD', series: 'KXETH15M' },
   { asset: 'XRP-USD', series: 'KXXRP15M' },
   { asset: 'HYPE-USD', series: 'KXHYPE15M' },
+  // OPERATOR ORDER 2026-11-14 #1: widen the sweep to the KXHYPE hourly ladder
+  // too. The last 60-180s of an hourly market is the same decided-outcome
+  // trade as the 15m windows - just fewer of them per hour.
+  { asset: 'HYPE-USD', series: 'KXHYPE' },
 ];
 
 function certaintyCfg() {
@@ -4071,6 +4179,13 @@ function certaintyCfg() {
   cfg.max_qty = Math.max(1, Math.min(cfg.max_qty || 1, 5));
   cfg.max_price = Math.min(cfg.max_price || 0.97, 0.98);
   cfg.min_z = Math.max(cfg.min_z || 0, 3.0);
+  // FEED-AGE GATE (order #1): clamp to [0.5s, 10s] so a typo can never turn
+  // "fresh price" into "any price ever".
+  cfg.max_feed_age_ms = Math.min(Math.max(Number(cfg.max_feed_age_ms) || 2000, 500), 10000);
+  // SNIPER TIER (order #5): at least as strict as the base lane on z, never a
+  // wider window than the lane's own.
+  cfg.sniper_min_z = Math.max(cfg.sniper_min_z || 4, 4);
+  cfg.sniper_max_tau_sec = Math.max(Math.min(cfg.sniper_max_tau_sec || 150, cfg.max_tau_sec || 150), 30);
   return cfg;
 }
 
@@ -4174,6 +4289,10 @@ async function scanCertaintyCandidates(cfgIn) {
   quoted.sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
   if (quoted.length > 8) out.notes.push(quoted.length + ' z-survivors, quoting strongest 8');
   const top = quoted.slice(0, 8);
+  // WHALE SCANNER FEED (order #4): the strongest-|z| rungs are exactly where
+  // the big prints happen in the last minutes - hand the tickers to the
+  // whale-print logger without it costing another scan.
+  out.z_survivors = top.map(t => t.ticker);
   const quotes = await scanPool(top, 6, (item) =>
     withBudget(quoteForTicker(item.ticker), 4000)
       .then((qq) => ({ item, qq }))
@@ -4221,7 +4340,7 @@ async function runCertaintyPass() {
   //      Kalshi result booked now (NO FABRICATED ZEROES - no result, no close).
   //   2. CAP RELIEF: rows expired >26h that still have no result stop counting
   //      toward max_concurrent; the self-pump keeps retrying them forever.
-  const restingRows = book.positions.filter(p => p.strategy === 'certainty' && p.status === 'resting');
+  const restingRows = book.positions.filter(p => (p.strategy === 'certainty' || p.strategy === 'sniper') && p.status === 'resting');
   for (const p of restingRows) {
     const exp = p.expiration ? new Date(p.expiration).getTime() : 0;
     if (!exp || (Date.now() - exp) <= 120000) continue;
@@ -4235,16 +4354,22 @@ async function runCertaintyPass() {
     } catch (e) { }
   }
   const open = book.positions.filter(p => {
-    if (p.strategy !== 'certainty' || p.status !== 'resting') return false;
+    if ((p.strategy !== 'certainty' && p.strategy !== 'sniper') || p.status !== 'resting') return false;
     const exp = p.expiration ? new Date(p.expiration).getTime() : 0;
     if (exp && (Date.now() - exp) > 26 * 3600 * 1000) return false;
     return true;
   });
-  if (open.length >= cfg.max_concurrent) { ls.skips++; ls.last_skip = 'max concurrent positions'; return; }
+  // HOUR-CELL SIZING (order #7): in proven-good hours (detective 2026-11-14
+  // refresh: 15Z +0.57/ct n=28, 13Z +0.19 n=71, 20Z +0.18 n=60, 16Z +0.17
+  // n=60) the ceiling is 1.5x. The per-order cap laws are NOT touched - only
+  // how many slots the lane may fill.
+  const certCapNow = Math.ceil(cfg.max_concurrent * hourBoostMult());
+  if (open.length >= certCapNow) { ls.skips++; ls.last_skip = 'max concurrent positions (' + open.length + '/' + certCapNow + ')'; return; }
   let scan;
   try { scan = await scanCertaintyCandidates(cfg); }
   catch (e) { ls.skips++; ls.last_skip = 'scan failed: ' + String(e.message || e).slice(0, 120); return; }
   ls.last_scan = { at: scan.at, scanned: scan.scanned, candidates: scan.candidates.length };
+  if (Array.isArray(scan.z_survivors)) CERTAINTY_Z_SURVIVORS = scan.z_survivors;
   // LEDGER: record what we SAW, traded or not. A refused candidate that would
   // have won is as informative as one we took.
   for (const c of scan.candidates.slice(0, 20)) {
@@ -4265,6 +4390,16 @@ async function runCertaintyPass() {
     if (busy.has(c.ticker)) continue;
     if (tried[c.ticker] && Date.now() - tried[c.ticker] < cfg.cooldown_ms) continue;
     tried[c.ticker] = Date.now();
+    // FEED-AGE GATE (order #1): the thesis is "the outcome is decided", and
+    // that is a property of a FRESH price. A stale Coinbase tick turns
+    // "decided" into "was decided two seconds ago" - the exact 15-second
+    // flash that flips a 15m market. No fresh tick, no entry.
+    const ageMs = spotAgeMs(c.asset);
+    if (ageMs != null && ageMs > cfg.max_feed_age_ms) {
+      ls.skips++; ls.last_skip = 'feed stale: ' + c.asset + ' ' + ageMs + 'ms > ' + cfg.max_feed_age_ms + 'ms';
+      log('certainty_feed_stale_refused', { market_id: c.ticker, asset: c.asset, age_ms: ageMs, max_ms: cfg.max_feed_age_ms });
+      continue;
+    }
     const q = await quoteForTicker(c.ticker);
     if (!q || q.facts_ok === false) { ls.skips++; ls.last_skip = 'facts refused at order time'; continue; }
     // RE-VERIFY AT THE MOMENT OF THE ORDER: the book may have moved since the
@@ -4273,20 +4408,29 @@ async function runCertaintyPass() {
     const re = certainty.buildCandidates({ q, spot: c.spot, tau, perSecVol: c.perSecVol, points: spot[c.asset] ? spot[c.asset].points : null }, cfg);
     const best = certainty.bestCandidate(re);
     if (!best || !best.ok) { ls.skips++; ls.last_skip = 're-verification refused: ' + (best ? best.reason : 'no candidate'); continue; }
-    const fee = Number((cfg.max_qty * certainty.feePerContract(best.price, cfg.fee_rate)).toFixed(4));
-    const res = createAllNoEntry(best.ticker, best.price, cfg.max_qty, best.prob, best.margin, 0, null, null, 1, q.close_time, {
-      strategy: 'certainty', side: best.side, spot_product: c.asset,
+    // Certainty qty/fee must match the extremes-harvest $1.05 order cap
+    // (2026-11-14), not cfg.max_qty: booking caps quantity to
+    // floor($1.05/price) = 1 at $0.65-$0.99, and the old line booked a
+    // 2-contract entry fee on a 1-contract position.
+    const certQty = Math.max(1, Math.min(cfg.max_qty, Math.floor(CERTAINTY_ORDER_CAP_DOLLARS / Math.max(0.01, best.price))));
+    const fee = Number((certQty * certainty.feePerContract(best.price, cfg.fee_rate)).toFixed(4));
+    // SNIPER TIER (order #5): |z| >= 4 with <=150s left is not "probably
+    // decided", it is OVER. Booked under its own strategy name so the ledger
+    // can grade the decided tier separately from the |z|>=3 base tier.
+    const isSniper = Math.abs(best.z) >= cfg.sniper_min_z && tau <= cfg.sniper_max_tau_sec;
+    const strategy = isSniper ? 'sniper' : 'certainty';
+    const res = createAllNoEntry(best.ticker, best.price, certQty, best.prob, best.margin, 0, null, null, 1, q.close_time, {
+      strategy, side: best.side, spot_product: c.asset,
       strike: best.strike, sigma: c.perSecVol, fee_entry_override: fee,
     });
     if (res && res.ok) {
-      ls.entries++;
-      ls.last_edge = best.margin;
+      ls.last_edge = best.margin; // entries counted at the booking site (createAllNoEntry)
       busy.add(best.ticker);
-      log('certainty_entry', { market_id: best.ticker, side: best.side, px: best.price, prob: best.prob, margin: best.margin, tau: best.tau, z: best.z, fee: best.fee, asset: c.asset });
+      log(isSniper ? 'sniper_entry' : 'certainty_entry', { market_id: best.ticker, side: best.side, px: best.price, prob: best.prob, margin: best.margin, tau: best.tau, z: best.z, fee: best.fee, asset: c.asset, feed_age_ms: ageMs });
     } else if (res && res.error) {
       ls.last_skip = 'entry refused: ' + res.error;
     }
-    if (open.length + 1 >= cfg.max_concurrent) break;
+    if (open.length + 1 >= certCapNow) break;
   }
 }
 // ---------------------------------------------------------------------------
@@ -4300,6 +4444,297 @@ function hourBlockedUtc() {
   const arr = Array.isArray(th.blocked_utc) ? th.blocked_utc.map(Number).filter(Number.isFinite) : [21, 23];
   return arr.includes(new Date().getUTCHours()) ? arr : null;
 }
+
+// ---------------------------------------------------------------------------
+// HOUR-CELL SIZING (operator order 2026-11-14 "do 1 through 7", #7).
+// The detective's own-db hour cells are free, settled evidence about WHEN the
+// book's edges actually pay. Detective refresh 2026-11-14T19:36Z (n=900):
+//   15Z +0.568/ct (n=28), 13Z +0.189 (n=71), 20Z +0.178 (n=60), 16Z +0.174
+//   (n=60) - and 21Z +0.243 stays EXCLUDED because the trading-hours law
+//   blocks it (the blocking law wins over the boost; an operator config
+//   change to blocked_utc governs both).
+// The boost touches ONLY slot counts and the taker bar - never a per-order
+// cap law ($0.50 data-buy / $1.05 extremes stand in every hour).
+// Config: state.runtime.trading_hours.good_utc = [ ...hours ].
+// ---------------------------------------------------------------------------
+function hourGoodUtc() {
+  const th = (state.runtime && state.runtime.trading_hours) || {};
+  const arr = Array.isArray(th.good_utc) ? th.good_utc.map(Number).filter(Number.isFinite) : [13, 15, 16, 20];
+  return !hourBlockedUtc() && arr.includes(new Date().getUTCHours());
+}
+function hourBoostMult() { return hourGoodUtc() ? 1.5 : 1; }
+
+// TAKER BAR (order #6): 5c -> 4c, runtime override state.runtime.taker_min_edge.
+function takerMinEdgeCfg() {
+  const v = state.runtime && state.runtime.taker_min_edge;
+  return (v != null && Number.isFinite(Number(v))) ? Number(v) : 0.04;
+}
+
+// Certainty-scan survivors (strongest |z| tickers) feed the whale logger.
+let CERTAINTY_Z_SURVIVORS = [];
+
+// ---------------------------------------------------------------------------
+// LOTTERY LANE (operator order 2026-11-14 "do 1 through 7", #3): sell the
+// lottery ticket, don't buy it.
+// ---------------------------------------------------------------------------
+// LEADERBOARD FACT: the biggest Kalshi books are sold NO at 97-99c against
+// gamblers buying 1-3c lottery strikes; the maker fee model 0.07*p*(1-p) is
+// ~0 at the extremes, so the SELLER keeps nearly the whole spread. This lane
+// buys NO at 0.95-0.985 ONLY on far rungs of our own ladders where the
+// strike is >= 5 pessimistic sigmas away over the remaining life - the
+// outcome is not a model opinion, it is distance arithmetic (the certainty
+// lane's own pessimistic engine, pointed at a different part of the book).
+// Every booking rides the standing laws unchanged: one position per market,
+// cluster cap 2 per close round, $1.05 extremes cap (1 contract), hold to
+// settlement, no fee-attached exits. It is a scanner-style subsystem like
+// the harvester (NOT a LANES-registry lane): state.lottery.enabled, toggle
+// via POST /api/lottery/toggle - the operator button law is untouched.
+// ---------------------------------------------------------------------------
+const LOTTERY_COINS = [
+  { asset: 'BTC-USD', series: 'KXBTCD' },
+  { asset: 'ETH-USD', series: 'KXETHD' },
+  { asset: 'XRP-USD', series: 'KXXRPD' },
+  { asset: 'HYPE-USD', series: 'KXHYPE' },   // hourly ladder, far rungs included
+];
+const LOTTERY_DEFAULTS = {
+  enabled: true,             // operator ordered the lane ON (order #3)
+  min_z: 5.0,                // strike >= 5 pessimistic sigmas away
+  price_min: 0.95,           // the band the order named: NO at 0.97-0.99 asks;
+  price_max: 0.985,          // 0.95 floor keeps a real margin after the 1c fee
+  min_margin: 0.01,          // p - price - fee must still clear 1c
+  max_concurrent: 6,
+  cooldown_ms: 6 * 3600 * 1000,   // a refused rung is re-priced hours later, not minutes
+  min_tau_sec: 600,          // at least 10 minutes of life (settlement same day-week)
+  max_tau_sec: 14 * 86400,   // never price beyond 2 weeks out
+  max_feed_age_ms: 10000,    // distance trade, not a last-second race: 10s is fresh
+  require_empirical: false,  // 5+ sigma is beyond the empirical tail's resolution;
+                             // the Gaussian with widened vol IS the pessimistic bound
+  vol_multiplier: 1.8,       // certainty.js VOL_MULT pessimism, same doctrine
+  per_pass_quotes: 4,        // fresh-quote budget per pass
+};
+function lotteryCfg() {
+  const cfg = Object.assign({}, LOTTERY_DEFAULTS, state.runtime.lottery || {});
+  // Never loosen the doctrine from a config typo.
+  cfg.min_z = Math.max(cfg.min_z || 5, 5);
+  cfg.price_min = Math.max(cfg.price_min || 0.9, 0.90);
+  cfg.price_max = Math.min(cfg.price_max || 0.985, 0.985);
+  cfg.min_margin = Math.max(cfg.min_margin || 0, 0.005);
+  return cfg;
+}
+function lotteryPublic() {
+  const st = state.lottery || {};
+  return {
+    enabled: st.enabled !== false, entries: st.entries || 0,
+    last_scan_at: st.last_scan_at || null, last_skip: st.last_skip || null,
+    last_scan: st.last_scan || null, last_entry: st.last_entry || null,
+    open_now: st.open_now != null ? st.open_now : null,
+  };
+}
+// In-memory per-rung cooldown map (not persisted - see runLotteryPass).
+const LOTTERY_TRIED = {};
+async function runLotteryPass() {
+  const cfg = lotteryCfg();
+  const st = state.lottery;
+  if (!st) return;
+  st.last_scan_at = new Date().toISOString();
+  if (st.enabled === false) { st.last_skip = 'disabled (operator toggle)'; return; }
+  if (cfg.enabled !== true) { st.last_skip = 'disabled in config'; return; }
+  const book = state.all_no[state.mode];
+  if (!book) { st.last_skip = 'no book'; return; }
+  if (book.balance < 5) { st.last_skip = 'book balance below $5 floor'; return; }
+  // The trading-hours law blocks DRY entries in toxic hours for every entry
+  // path; this scanner is no exception.
+  if (hourBlockedUtc()) { st.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; return; }
+  const held = new Set(book.positions.filter(p => p.status === 'resting').map(p => p.market_id));
+  const openLot = book.positions.filter(p => p.strategy === 'lottery' && p.status === 'resting').length;
+  st.open_now = openLot;
+  const lotCapNow = cfg.max_concurrent + (hourGoodUtc() ? 2 : 0);
+  if (openLot >= lotCapNow) { st.last_skip = 'max concurrent (' + openLot + '/' + lotCapNow + ')'; return; }
+  // In-memory cooldown map (deliberately NOT persisted: a restart re-tries a
+  // rung, and every re-try re-verifies from a fresh quote anyway).
+  const tried = LOTTERY_TRIED;
+  const cands = [];
+  await Promise.all(LOTTERY_COINS.map(async (c) => {
+    const s = spot[c.asset];
+    if (!s || !Number.isFinite(s.price)) return;
+    const ageMs = spotAgeMs(c.asset);
+    if (ageMs != null && ageMs > cfg.max_feed_age_ms) return;
+    const perSec = perSecondVol(c.asset, 900);
+    if (!perSec) return;
+    let res = null;
+    try { res = await withBudget(marketsForSeries(c.series, 300), 8000); } catch (e) { }
+    const ms = (res && res.markets) || [];
+    for (const m of ms) {
+      if (!(m.strike > 0) || m.result || m.status === 'finalized') continue;
+      const tau = (new Date(m.close_time).getTime() - Date.now()) / 1000;
+      if (tau < cfg.min_tau_sec || tau > cfg.max_tau_sec) continue;
+      const price = m.no_ask;                    // we BUY NO on the far rung
+      if (price == null || !(price >= cfg.price_min) || !(price <= cfg.price_max)) continue;
+      const cp = certainty.certaintyProbability({
+        spot: s.price, strike: m.strike, tauSec: tau, perSecVol: perSec,
+        volMultiplier: cfg.vol_multiplier, basisPct: certainty.BASIS_PCT, points: s.points,
+        settleWindowSec: certainty.SETTLE_WINDOW_SEC,
+      });
+      if (cp.pYes == null) continue;
+      // Strike FAR ABOVE spot -> YES is the lottery ticket; z is negative and
+      // large. (A strike far BELOW spot has the same shape on the YES side,
+      // but this lane's order is the NO-side sale: only z <= -min_z qualifies.)
+      if (!(cp.z <= -cfg.min_z)) continue;
+      const prob = cp.pNo;                       // 1 - pessimistic pYes
+      const fee = certainty.feePerContract(price, certainty.FEE_RATE);
+      const margin = Number((prob - price - fee).toFixed(4));
+      if (margin < cfg.min_margin) continue;
+      cands.push({ ticker: m.ticker, title: m.title, strike: m.strike, close_time: m.close_time,
+        tau: Math.round(tau), z: cp.z, prob: Number(prob.toFixed(4)), price: Number(price),
+        fee, margin, asset: c.asset, perSec, spot: s.price });
+    }
+  }));
+  // --- LOTTERY BOOKING LOOP ATTACHED BELOW ---
+  cands.sort((a, b) => b.margin - a.margin);
+  st.last_scan = { at: st.last_scan_at, candidates: cands.length, cap: lotCapNow };
+  let booked = 0, skipWhy = null;
+  for (const c of cands) {
+    if (openLot + booked >= lotCapNow) { skipWhy = 'max concurrent reached mid-pass'; break; }
+    if (held.has(c.ticker)) continue;
+    if (tried[c.ticker] && Date.now() - tried[c.ticker] < cfg.cooldown_ms) continue;
+    tried[c.ticker] = Date.now();
+    if (booked >= cfg.per_pass_quotes) break;
+    // RE-VERIFY AT THE MOMENT OF THE ORDER: fresh quote, same gates. REST
+    // basis on purpose (see quoteForTickerRest): a 5-sigma rung has no live
+    // print tape, and the fetch we are about to trade against IS the book.
+    const q = await quoteForTickerRest(c.ticker);
+    if (!q || q.facts_ok === false) {
+      // A facts refusal is a DATA failure, not a pricing verdict - do not
+      // burn the 6h cooldown on it; the next pass retries.
+      delete tried[c.ticker];
+      skipWhy = 'facts refused at order time (will retry next pass)';
+      continue;
+    }
+    if (q.result || q.status === 'finalized') continue;
+    const price = q.no_ask;
+    if (price == null || !(price >= cfg.price_min) || !(price <= cfg.price_max)) continue;
+    const tau = (new Date(q.close_time).getTime() - Date.now()) / 1000;
+    if (tau < cfg.min_tau_sec || tau > cfg.max_tau_sec) continue;
+    const cp = certainty.certaintyProbability({
+      spot: c.spot, strike: q.strike, tauSec: tau, perSecVol: c.perSec,
+      volMultiplier: cfg.vol_multiplier, basisPct: certainty.BASIS_PCT,
+      points: spot[c.asset] ? spot[c.asset].points : null,
+      settleWindowSec: certainty.SETTLE_WINDOW_SEC,
+    });
+    if (cp.pYes == null || !(cp.z <= -cfg.min_z)) continue;
+    const prob = cp.pNo;
+    const fee = certainty.feePerContract(price, certainty.FEE_RATE);
+    const margin = Number((prob - price - fee).toFixed(4));
+    if (margin < cfg.min_margin) continue;
+    const res = createAllNoEntry(c.ticker, price, 1, prob, margin, 0, null, null, 1, q.close_time, {
+      strategy: 'lottery', side: 'NO', spot_product: c.asset,
+      strike: q.strike, sigma: c.perSec, fee_entry_override: fee,
+    });
+    if (res && res.ok) {
+      booked++;
+      held.add(c.ticker);
+      st.entries = (st.entries || 0) + 1;
+      st.last_entry = { at: new Date().toISOString(), market_id: c.ticker, px: price, prob: Number(prob.toFixed(4)), margin, z: cp.z, tau: Math.round(tau), strike: q.strike, fee, asset: c.asset };
+      log('lottery_entry', st.last_entry);
+    } else if (res && res.error) {
+      skipWhy = 'entry refused: ' + res.error;
+    }
+  }
+  st.last_skip = skipWhy || (cands.length
+    ? 'scan pass: ' + cands.length + ' far-rung candidate' + (cands.length > 1 ? 's' : '') + (booked ? ' -> ' + booked + ' booked' : ' -> none passed re-verify')
+    : 'scan pass: no >=5-sigma far rungs in the 0.95-0.985 NO band');
+  // bound the in-memory tried map
+  const tkeys = Object.keys(tried);
+  if (tkeys.length > 4000) for (const k of tkeys.slice(0, tkeys.length - 2500)) delete tried[k];
+}
+
+// ---------------------------------------------------------------------------
+// WHALE-PRINT LOGGER (operator order 2026-11-14 "do 1 through 7", #4).
+// ---------------------------------------------------------------------------
+// LEADERBOARD FACT: Polywhaler's largest-trades feed shows the KX*15M/1H
+// books are carried by prints of $5k-$100k+ - informed money hitting the
+// near-decided rungs in the final minutes (penguinx: $28k at 99c on exactly
+// our 15m BTC market). We cannot see WHO prints, and Kalshi's per-market
+// /trades REST path 404s on this host - but we do not need it: every
+// marketsForSeries row carries cumulative `volume` (contracts traded), and
+// we already poll those series continuously. A VOLUME JUMP between 60s
+// passes IS the print. Zero extra API budget, and the notional is
+// estimable as delta x last price.
+// This is a LOGGER + confirmation signal, never an entry trigger on its own.
+// ---------------------------------------------------------------------------
+const WHALE_SERIES = ['KXBTC15M', 'KXETH15M', 'KXXRP15M', 'KXHYPE15M', 'KXHYPE', 'KXBTCD', 'KXETHD'];
+const WHALE_DEFAULTS = { enabled: true, min_usd: 5000, min_contracts: 10000 };
+// ticker -> { vol, at } last-seen cumulative volume (in-memory only).
+const WHALE_VOL = {};
+function whaleCfg() {
+  const st = state.whales || {};
+  // operator toggle (state.whales.min_usd) is honored unless the runtime
+  // config overrides it explicitly.
+  return Object.assign({}, WHALE_DEFAULTS,
+    st.min_usd != null ? { min_usd: st.min_usd } : {},
+    (state.runtime && state.runtime.whales) || {});
+}
+function whalePublic() {
+  const st = state.whales || {};
+  return {
+    enabled: st.enabled !== false, config: whaleCfg(),
+    last_scan_at: st.last_scan_at || null, last_scan: st.last_scan || null,
+    prints_total: st.count || 0, prints_last_50: (st.log || []).slice(-50).reverse(),
+  };
+}
+// In-memory volume baseline (not persisted: state.json churn control).
+async function runWhaleScan() {
+  const st = state.whales;
+  if (!st) return;
+  const cfg = whaleCfg();
+  st.last_scan_at = new Date().toISOString();
+  // dual flag: the operator toggle (state.whales.enabled) and the runtime
+  // config can each kill the logger independently.
+  if (st.enabled === false) { st.last_skip = 'disabled (operator toggle)'; return; }
+  if (cfg.enabled !== true) { st.last_skip = 'disabled in config'; return; }
+  let prints = 0;
+  const seenTickers = [];
+  await Promise.all(WHALE_SERIES.map(async (series) => {
+    let res = null;
+    try { res = await withBudget(marketsForSeries(series, 300), 8000); } catch (e) { }
+    const ms = (res && res.markets) || [];
+    for (const m of ms) {
+      const vol = Number(m.volume);
+      if (!Number.isFinite(vol) || vol <= 0) continue;
+      seenTickers.push(m.ticker);
+      const prev = WHALE_VOL[m.ticker];
+      WHALE_VOL[m.ticker] = { vol, at: Date.now() };
+      if (!prev) continue;                       // first sighting = baseline only
+      const d = vol - prev.vol;
+      if (d <= 0) continue;
+      const px = (m.last != null && Number(m.last) > 0) ? Number(m.last)
+        : ((m.yes_bid != null && m.yes_ask != null) ? (m.yes_bid + m.yes_ask) / 2 : null);
+      const usd = px != null ? d * px : null;
+      const isWhale = (usd != null && usd >= cfg.min_usd) || (usd == null && d >= cfg.min_contracts);
+      if (!isWhale) continue;
+      const w = {
+        at: new Date().toISOString(), market_id: m.ticker, series,
+        contracts: d, price_ref: px != null ? Number(px.toFixed(3)) : null,
+        usd_est: usd != null ? Number(usd.toFixed(2)) : null,
+        volume_total: vol, strike: m.strike != null ? m.strike : null,
+        close_time: m.close_time || null,
+      };
+      (st.log || (st.log = [])).push(w);
+      if (st.log.length > 200) st.log.splice(0, st.log.length - 200);
+      st.count = (st.count || 0) + 1;
+      prints++;
+      log('whale_print', w);
+    }
+  }));
+  // prune baselines for markets that dropped out of the open set (3 passes)
+  const now = Date.now();
+  for (const k of Object.keys(WHALE_VOL)) {
+    if (now - WHALE_VOL[k].at > 3 * 60000 + 5000) delete WHALE_VOL[k];
+  }
+  st.last_scan = { series: WHALE_SERIES.length, tracked: seenTickers.length, prints, min_usd: cfg.min_usd };
+  if (prints) save();
+}
+
 
 // ASSET+WINDOW KEY for the all-no correlation cap: KXBTCD-26NOV1222-T70799.99
 // -> "BTC|26NOV1222"; KXETH15M-26NOV122230-30 -> "ETH|26NOV122230". Barrier
@@ -4446,6 +4881,7 @@ async function runAllNoEngine() {
   // ls.running is never written here; the operator's button stays absolute.
   if (laneOn) {
     noLs.heartbeat = new Date().toISOString(); // scanner-alive truth every pass
+    noLs.last_tick = noLs.heartbeat;           // /api/strategies prefers last_tick - keep it fresh (certainty pass does the same)
     laneState('anti_model').heartbeat = noLs.heartbeat; // fade lane rides the same scan
   }
   
@@ -4453,7 +4889,14 @@ async function runAllNoEngine() {
   const cfg = Object.assign({}, ALL_NO_CONFIG, state.runtime.all_no || {});
   
   const rows = await noBook();
-  if (!rows.length && noLs && laneOn) noLs.last_skip = 'scan pass: no candidates met the NO gates';
+  // Honest lane verdict EVERY pass (2026-11-14): the skip used to be written
+  // only on empty scans, so a stale persisted skip (worst case the old
+  // engineTick 'no series' lie) could sit on the lane card indefinitely while
+  // maker bids were actually resting. The card now always names what the last
+  // pass did.
+  if (noLs && laneOn) noLs.last_skip = rows.length
+    ? 'scan pass: ' + rows.length + ' candidate' + (rows.length > 1 ? 's' : '') + ' -> maker bids'
+    : 'scan pass: no candidates met the NO gates';
   // THE HARVESTER rides the same scan: resting maker bids wherever the
   // empirical ledger pays (>= 6c edge, n>=50 proof). Paper only.
   try { if (harvOn) HARVEST.run(rows); } catch (e) { }
@@ -4815,6 +5258,27 @@ setInterval(() => { try { makerKillSweep(); } catch (e) { } }, 30000);
   // THE CERTAINTY LANE scans on its own clock (the window is only minutes
   // wide) and NEVER posts a real order in the lab - it is paper only.
   setInterval(() => { runCertaintyPass().catch(() => { }); }, 5000);
+  // NEW SUBSYSTEM CLOCKS (operator order 2026-11-14 "do 1 through 7"):
+  // lottery far-rung scanner, cross-book arb logger, whale-print logger.
+  // OOM LAW: each has its own busy flag - a pass may never overlap-pile.
+  let lotteryInFlight = false;
+  setInterval(() => {
+    if (lotteryInFlight) return;
+    lotteryInFlight = true;
+    Promise.resolve(runLotteryPass()).catch(() => { }).finally(() => { lotteryInFlight = false; });
+  }, Math.max(20000, Number((state.runtime.lottery || {}).scan_interval_ms) || 60000));
+  let arbInFlight = false;
+  setInterval(() => {
+    if (arbInFlight) return;
+    arbInFlight = true;
+    Promise.resolve(ARB ? ARB.run() : null).catch(() => { }).finally(() => { arbInFlight = false; });
+  }, 60000);
+  let whaleInFlight = false;
+  setInterval(() => {
+    if (whaleInFlight) return;
+    whaleInFlight = true;
+    Promise.resolve(runWhaleScan()).catch(() => { }).finally(() => { whaleInFlight = false; });
+  }, 60000);
 
 
   // Kalshi WebSocket for real-time market data (replaces 2s polling)

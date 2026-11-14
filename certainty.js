@@ -328,9 +328,11 @@ const DEFAULTS = {
   min_prob: 0.95,          // the bought side must be this certain (pessimistic p)
   max_price: 0.97,         // never pay more than this (a 0.99 is a 1c edge)
   min_margin: 0.02,        // p - price - fee must clear this
-  min_tau_sec: 20,         // not in the final seconds: our own feed can lag
-  max_tau_sec: 300,        // near expiry only - this is the whole point
-  min_z: 4.0,              // conservative sigma distance to the strike
+  min_tau_sec: 10,         // final seconds are allowed: the feed-age gate below
+                           // (OPERATOR ORDER 2026-11-14 "do 1 through 7") is the
+                           // guard there, not the clock
+  max_tau_sec: 180,        // final 60-180s is the penguinx window (order #1)
+  min_z: 3.0,              // operator order 2026-11-14: |z| >= 3
   max_qty: 1,              // one contract per event at this account size
   vol_multiplier: VOL_MULT,
   basis_pct: BASIS_PCT,
@@ -338,8 +340,20 @@ const DEFAULTS = {
   fee_floor: FEE_FLOOR,
   settle_window_sec: SETTLE_WINDOW_SEC,  // Kalshi settles on the 60s AVERAGE
   require_empirical: true, // never trade on the Gaussian alone
-  max_concurrent: 2,
+  max_concurrent: 10,      // operator order 2026-11-14: 4 -> 10
   cooldown_ms: 120000,     // do not re-enter the same market
+  // FEED-AGE GATE (order #1): the whole thesis is "the outcome is decided",
+  // and that is only true of a FRESH price. A stale Coinbase tick turns
+  // "decided" into "was decided two seconds ago" - the one thing this lane
+  // must never book.
+  max_feed_age_ms: 2000,
+  // SNIPER TIER (order #5, 2026-11-14): a candidate that is |z| >= 4 with
+  // <=150s left is not "probably decided", it is OVER - the same trade the
+  // post-resolution snipers on the leaderboards make, entered before the
+  // book itself finishes repricing. Booked as strategy 'sniper' so its
+  // record stays separable from the plain certainty tier.
+  sniper_min_z: 4.0,
+  sniper_max_tau_sec: 150,
 };
 
 // ---------------------------------------------------------------------------
