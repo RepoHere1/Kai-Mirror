@@ -610,6 +610,134 @@ and post-law:
     hyperliquid + hyperliquid_1h + certainty (8-concurrent, green engine
     book). Stopped: btc_1h_updown, all_no_markets.
 
+## 2026-11-15 WIN-RATE RECKONING #3 (operator: "green wins are doing better — increase your win rates even more")
+
+Re-read the session memory (zxuh7 leaderboard doctrine: winners harvest the
+EXTREMES, fees ~0 at 0.91-0.99, mid-book is the loser zone) and re-ran
+_probe_winloss.js on the fresh settled book. The green held (certainty n=56
+76.8% wr +$12.67, avg +22.6c/ct; last-48h certainty green on every asset;
+0.6-0.7 entries 80.3% wr +$14.74; engine NO side +$38.62). Three convictions,
+all executed same hour:
+
+  * HARVESTER KILLED — its own settled record: n=348, 35.9% wr, -$33.02,
+    EV -$0.095/ct. Its bids live exactly in the convicted 0.4-0.6 zone
+    (price table: 0.4-0.5 -$4.93, 0.5-0.6 -$12.00). New operator button
+    POST /api/harvester/toggle (lottery/arb precedent); enabled=false
+    persisted. Open positions settle; stats banked for any re-arm debate.
+  * UTC h8+h9 BLOCKED — the 11-11 hour hole reconfirmed after the lab
+    re-arm: h9 0% wr -$15.25 (n=20), h8 33.3% -$4.87 (n=21). config.json
+    trading_hours.blocked_utc [21,23] -> [8,9,21,23]; verified live via
+    /api/config. Good hours [13,15,16,20] untouched (h15/h16 = 91.7/89.5%).
+  * hyperliquid_1h_updown STOPPED (operator button, LAW ENFORCED) — the
+    rewire trial failed: n=8 post-rewire, 12.5% wr, -$1.93; whole-life lane
+    -$3.80. Worst engine lane; returns only with a proven brain.
+
+  NOT done, deliberately: no good_utc widening (07Z/09Z "positive cells"
+  were the detective's slice; the settled hour table convicts h9 at 0% —
+  evidence over hope); certainty caps untouched ($1.05 extremes law);
+  #5 post-resolution watcher and #8 parlay quoting remain the unbuilt
+  leaderboard items. Boot 168, pid 5292. Git left for the operator ritual.
+
+## 2026-11-15 THE 429 STORM, SOLVED FOREVER (operator: "find a way to solve this forever")
+
+**Incident:** LIVE stalled ~04:45Z (watchdog reboot 05:31:52Z, boots 199); the certainty
+lane's heartbeat froze at 04:17Z through the reboot while every other lane ticked.
+
+**Root cause (three layers, all found in code):**
+1. `kalshi.js raw()` answered a 429 by sleeping (retry-after, up to 4x5s) **while holding a
+   THROTTLE slot** (maxConcurrent=3) — three throttled calls wedged the ENTIRE request
+   pipeline, and the blind retries re-ignited the storm they were fleeing.
+2. `server.js:4169` ran `runAllNoLive -> runAllNoBrainPass -> runCertaintyPass` as one
+   serial await chain — a 429 wedge in the first starved certainty of every tick.
+3. Mirror's dormant `portfolio()` twin can issue **9 signed LIVE-key reads per call**
+   (4 shards x balance+positions + fills) — nothing calls it today, but any future
+   caller would drain the LIVE key's budget from a second process.
+
+**The fix (deployed to BOTH books):**
+1. **429 CIRCUIT BREAKER** (`RATE_BREAKER` in both kalshi.js): first 429 opens a
+   per-scope breaker — signed routes scope = the API KEY, public reads scope = the
+   IP/base — with escalating jittered cooloff (10s -> 2x -> ... -> 5min ceiling).
+   While open every caller fails FAST (no network, no throttle slot); negative caches
+   absorb them; one probe after cooloff half-opens; success closes and resets.
+   NO in-loop 429 retry exists anymore, anywhere.
+2. **Scanner family decoupled** (LIVE server.js): `Promise.allSettled([runAllNoLive(),
+   runAllNoBrainPass(), runCertaintyPass()])` — independent lanes get independent
+   fates — plus a 90s pass deadline so a hung await can never pin the in-flight flag.
+3. **LIVE-KEY QUARANTINE** (Mirror kalshi.js): `raw('live', '/portfolio/*')` throws —
+   the dry book may never spend the real account's rate budget. Forever.
+4. **Observability:** `rate_breaker` card live in LIVE `/api/health` (scope -> open/
+   ms_left/trips/cooloff); `[rate-breaker]` lines in server.err on every trip/close.
+
+**Existing armor kept (already correct):** computed cash ledger (anchor + money events,
+REST only as validator), WS account stream (fills trigger re-reads; Kalshi WS v2 has NO
+balance channel — verified 11-04, dormant handler auto-adopts if they ever add it),
+throttle queue cap (OOM law), account watcher 10-min cadence + 15-min backoff.
+
+**Validation:** offline regression test `Kai-LIVE/_test_breaker.js` — 7/7 PASS
+(trip, zero-fetch fail-fast, snapshot, scope isolation, half-open recovery, escalation
+ceiling, mirror quarantine). Live proof in server.err on deploy: boot burst tripped
+public@external-api 5x (cooloff 10->160s), breaker contained it to one probe per
+window, then CLOSED on recovery — the old code would have wedged the whole book.
+Certainty + all_no now heartbeat in the same second (allSettled). LIVE boots=202
+pid 1716, Mirror boot pid 2184, both 10/10 lanes ON.
+
+**Files:** Kai-LIVE/kalshi.js (breaker + exports), Kai-LIVE/server.js (decouple,
+90s deadline, health card), Kai-Mirror/kalshi.js (breaker + quarantine + exports),
+Kai-LIVE/_test_breaker.js (permanent regression test). Git left for the operator ritual.
+
+## 2026-11-15 EVIDENCE FLIP: THE ENGINE WAS BANNED FROM ITS OWN WINNER BAND (operator: "make FUCKING WINNING TRADES NOW")
+
+**The illogic found:** every engine lane's entry band was 0.30-0.50 — the zone the settled
+ledger has CONVICTED (0.4-0.5: 45.1% wr -$4.93 n=144; 0.5-0.6: 46.7% wr -$12.00 n=75) —
+while the greenest band on the book, 0.60-0.70 (80.3% wr, +$14.74, +0.194/ct, n=76),
+was hard-blocked. All night the lanes skipped live quotes at 0.62/0.63/0.76 "in blocked
+band". The band came from the 2026-11-04 evidence zone (n=1983, "<$0.50 +$132") — correct
+then, REVERSED by fresh settles now. EXPERIENCE -> LEARN -> ADAPT.
+
+**The trap (three layers, all had to move):** the band lived in (1) lane defaults in
+server.js code, (2) config.json runtime, and (3) **state.lane_configs persisted in
+state.json — the one that actually wins at runtime** (server.js:2088
+`state.lane_configs?.[lane.name] || {}` beats both others). First fix attempt moved code
++ config and was inert; the state patch is the one that bites.
+
+**The flip (both books):** engine band 0.30-0.50 -> **0.60-0.72** (code defaults,
+config.json runtime, AND state.lane_configs — patched stop->state->start so the graceful
+flush could not resurrect the old values). all_no entry floor 0.50 -> 0.60 (same
+evidence; LIVE min_entry_price 0.6). Mirror lab max_order_dollars 0.5 -> 2.0 (sample
+rate). LIVE transmission flipped ON per explicit operator order (sanctioned
+/api/ops/transmission endpoint) — cash $0.0465 still gates real orders until the
+operator funds the account.
+
+**Verified live:** skips flipped semantics within one tick — "entry price 0.54 below
+floor" (refusing what it used to BUY) and "entry price 0.72 in blocked band" (refusing
+above-cap chases). Entries now only price in the proven winner band. The 429 breaker
+simultaneously contained a real Kalshi-side storm (trips 8, escalating cooloff) with
+lanes failing fast instead of wedging.
+
+**First settled verdicts (flip window):** in-band entries WON both — 0.71x14 +$3.25,
+0.77x12 +$2.66 — while the sub-0.60 stragglers booked during the code-fix-only window
+(state lane_configs still pinned the old band then) LOST all — 0.49x20 -$2.60,
+0.59x16 -$1.44, 0.55x18 -$2.16, 0.18x55 -$9.90. Same hours, same book: the band
+evidence replayed live. Post state-patch: zero sub-0.6 entries, floor refusals on
+every lane, storm fully decayed (LIVE breaker trips reset to 1).
+
+## 2026-11-15 (evening) LIVE HOUR-LAW PORT: THE REAL BOOK WAS TRADING THE h8/h9 HOLE
+
+**The carry-over that mattered:** fresh probe reconvicted the hours — h9 0% wr -$15.25
+(n=20), h8 33% -$4.87 (n=21), while h15/h16 run 90%+. Mirror blocks them via
+state.runtime.trading_hours {blocked_utc:[8,9,21,23]}. LIVE's hourBlockedUtc() (server.js:4240)
+reads ONLY state.runtime.trading_hours — the key was absent, so LIVE silently ran the
+[21,23] code default with h8/h9 WIDE OPEN on real money. (Third sighting of the
+precedence trap: config.json is inert for this law; state.runtime is the operative layer.)
+
+**Fix:** stop -> patch LIVE state.runtime.trading_hours = {blocked:[8,9,21,23],
+good:[13,15,16,20]} (+config.json documentation copy) -> start. Verified post-boot:
+key persists, transmission=ON, safe_mode=no, pid 6176.
+
+
+
+
+
 
 
 

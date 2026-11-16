@@ -155,10 +155,67 @@ const PORTFOLIO_STRATEGIES = [
 ];
 const strategyCache = {}; // key: "acctName:route"
 
+// ---------------------------------------------------------------------------
+// 429 CIRCUIT BREAKER (2026-11-15, the forever-fix - LIVE-twin patch). Kalshi
+// throttles per API key (signed routes) and per IP (public reads). The old
+// in-loop 429 handler slept on retry-after WHILE HOLDING A THROTTLE SLOT, and
+// its blind retries re-ignited the very storm they were fleeing. THE LAW NOW:
+// the FIRST 429 opens a per-scope breaker with an escalating, jittered
+// cooloff. While open, every caller fails fast - no network touch, no throttle
+// slot - and the negative caches absorb them. One probe after the cooloff
+// half-opens the scope; success resets it. A storm costs at most one probe
+// per cooloff window, forever.
+// ---------------------------------------------------------------------------
+const RATE_BREAKER = {
+  BASE_MS: 10 * 1000,          // first cooloff: 10s
+  MAX_MS: 5 * 60 * 1000,       // ceiling: 5 min
+  scopes: {},                  // scope -> { until, cooloff, trips }
+  scopeFor(acctName, method, route) {
+    const acct = accounts[acctName] || {};
+    const isPublicRead = method === 'GET' && /^(\/markets|\/series|\/events|\/calendar|\/exchange|\/tags)/.test(route);
+    return isPublicRead ? 'public@' + String(acct.base || acctName) : 'key@' + String(acct.keyId || acctName);
+  },
+  open(scope, retryAfterMs) {
+    const s = this.scopes[scope] || (this.scopes[scope] = { until: 0, cooloff: 0, trips: 0 });
+    const hint = Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? Math.min(retryAfterMs, this.MAX_MS) : 0;
+    s.cooloff = Math.max(hint, s.cooloff > 0 ? Math.min(s.cooloff * 2, this.MAX_MS) : this.BASE_MS);
+    s.trips++;
+    s.until = Date.now() + Math.round(s.cooloff * (0.9 + Math.random() * 0.2)); // jitter: no synchronized probes
+    try { console.warn('[rate-breaker] OPEN ' + scope + ' for ' + Math.round(s.cooloff / 1000) + 's (trip ' + s.trips + ')'); } catch (e) { }
+    return s;
+  },
+  isOpen(scope) {
+    const s = this.scopes[scope];
+    return (s && Date.now() < s.until) ? s : null;
+  },
+  noteSuccess(scope) {
+    const s = this.scopes[scope];
+    if (s && s.trips > 0) { try { console.warn('[rate-breaker] closed ' + scope + ' after ' + s.trips + ' trip(s)'); } catch (e) { } }
+    // A success proves the scope healthy: clear the window too, or a success
+    // racing a concurrent trip leaves a stale 'open' (seen live 2026-11-15).
+    if (s) { s.cooloff = 0; s.trips = 0; s.until = 0; }
+  },
+  snapshot() {
+    const now = Date.now();
+    const out = {};
+    for (const k of Object.keys(this.scopes)) out[k] = { open: now < this.scopes[k].until, ms_left: Math.max(0, this.scopes[k].until - now), trips: this.scopes[k].trips, cooloff_ms: this.scopes[k].cooloff };
+    return out;
+  },
+};
+
 async function raw(acctName, method, route, opts) {
   opts = opts || {};
   const acct = accounts[acctName];
   if (!acct || !acct.keyId || !acct.pem) throw new Error('no credentials for ' + acctName);
+  
+  // LIVE-KEY QUARANTINE (2026-11-15, 429 forever-fix): this is the DRY book.
+  // The dormant portfolio() twin below once issued 9 signed LIVE-key reads per
+  // call (4 shards x balance+positions + fills); nothing calls it today, but
+  // any future caller would silently drain the LIVE account's per-key budget
+  // from a second process and re-ignite the 429 storms. Forbidden, forever.
+  if (acctName === 'live' && /^\/portfolio/.test(route)) {
+    throw new Error('LIVE-KEY QUARANTINE (dry book): /portfolio reads on the live key are forbidden - they drain the LIVE account rate budget');
+  }
   
   // Build query params with shard support for live account
   const query = Object.assign({}, opts.query || {});
@@ -185,6 +242,15 @@ async function raw(acctName, method, route, opts) {
     : (isPortfolioRoute ? PORTFOLIO_STRATEGIES : ALL_STRATEGIES);
   
   let lastErr = null;
+  // 429 CIRCUIT BREAKER: fail fast while this scope's cooloff runs - no
+  // network touch, no throttle slot held.
+  const bScope = RATE_BREAKER.scopeFor(acctName, method, route);
+  const openB = RATE_BREAKER.isOpen(bScope);
+  if (openB) {
+    const e = new Error('429 breaker open (' + bScope + '): cooloff ' + Math.ceil((openB.until - Date.now()) / 1000) + 's left (trips ' + openB.trips + ')');
+    e.status = 429; e.breaker = true;
+    throw e;
+  }
   for (const st of strategiesToTry) {
     const ts = Math.floor(Date.now() / 1000).toString();
     // 2026-11-04: Kalshi market data (/markets, /series, /events...) is PUBLIC -
@@ -218,15 +284,21 @@ async function raw(acctName, method, route, opts) {
     try { parsed = text ? JSON.parse(text) : null; } catch (e) { parsed = { raw: text }; }
     if (r.ok) {
       strategyCache[cacheKey] = st;
+      RATE_BREAKER.noteSuccess(bScope);
       return parsed;
     }
     lastErr = new Error('HTTP ' + r.status + ' ' + method + ' ' + fullPath + ' :: ' + text.slice(0, 300));
     lastErr.status = r.status;
-    // Rate limit - retry after delay
+    // 429 CIRCUIT BREAKER (2026-11-15): NO sleep-and-retry - the old loop
+    // slept inside the caller's throttle slot and its blind retries re-ignited
+    // the storm. Trip the breaker; the cooloff paces the next attempt for
+    // every caller at once.
     if (r.status === 429) {
-      const retryAfter = parseInt(r.headers.get('retry-after') || '2') * 1000;
-      await new Promise(resolve => setTimeout(resolve, retryAfter));
-      continue;
+      const raHdr = parseInt(r.headers.get('retry-after') || '', 10);
+      const raBody = (parsed && parsed.retry_after != null) ? parseInt(parsed.retry_after, 10) : NaN;
+      const raMs = Math.max(0, ((Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (Number.isFinite(raBody) ? raBody : 0)) * 1000));
+      RATE_BREAKER.open(bScope, raMs);
+      break;
     }
     if (r.status === 401) continue;
     break;
@@ -464,4 +536,4 @@ async function markets(series, limit) {
   return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
 }
 
-module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, portfolio, markets, getCacheStats, clearCache, warmCache };
+module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, portfolio, markets, getCacheStats, clearCache, warmCache, RATE_BREAKER };
