@@ -927,6 +927,37 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
         </div>
       </div>
 
+      <!-- CROWD BRAIN (spec c20f5d5, 2026-11-16): C1-C6 one card -->
+      <div class="card" style="cursor:default" id="card-sub-crowd">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Crowd Brain (C1&ndash;C6)</div>
+            <div class="mono cname">predict the crowd, not the price &middot; learn-only</div>
+          </div>
+          <span class="pill ok" id="pill-sub-crowd"><span class="dot pulse"></span>learning</span>
+        </div>
+        <div class="cproof mono" id="cb-proof">spec c20f5d5 &middot; operator-approved 2026-11-16</div>
+        <div class="cstats">
+          <div><b id="cb-mood">-</b><span>mood cells</span></div>
+          <div><b id="cb-savant">-</b><span>savant ready</span></div>
+          <div><b id="cb-wake">-</b><span>wake cells n&ge;40</span></div>
+          <div><b id="cb-radar">-</b><span>radar corr n</span></div>
+          <div><b id="cb-committee">-</b><span>conventions</span></div>
+        </div>
+        <div class="scroll" style="max-height:150px">
+          <table><thead><tr><th>Savant cell</th><th class="num">wr</th><th class="num">n</th><th class="num">edge</th></tr></thead>
+          <tbody id="cb-body">
+            <tr><td colspan="4" class="empty">Loading&hellip;</td></tr>
+          </tbody></table>
+        </div>
+        <div class="cfoot">
+          <span class="mono" style="color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%" id="cb-foot">waiting for first pass</span>
+          <span class="bar" onclick="event.stopPropagation()">
+            <button onclick="refreshCrowd(true)">RESYNC</button>
+          </span>
+        </div>
+      </div>
+
     </div>
     <p class="note" style="margin-top:10px;color:var(--faint);font-size:11px">
       Orders #1&#8211;#7 from 2026-11-14: certainty widened (KXHYPE, |z|&ge;3, &tau;10&ndash;180s, feed-age gate),
@@ -2274,6 +2305,60 @@ async function refreshSubsystems(manual) {
     if (manual) note('subsystem refresh failed: ' + e.message);
   }
 }
+
+// --- CROWD BRAIN (C1-C6) --------------------------------------------------
+// Own 60s clock (five read-only endpoints; politer than the 15s subsystem
+// clock). The card is pure observability: nothing here writes anything.
+async function refreshCrowd(manual) {
+  if (document.hidden && !manual) return;
+  try {
+    const res = await Promise.all([
+      fetch('/api/mood').then(r => r.json()).catch(() => null),
+      fetch('/api/savant').then(r => r.json()).catch(() => null),
+      fetch('/api/whale-wake').then(r => r.json()).catch(() => null),
+      fetch('/api/radar').then(r => r.json()).catch(() => null),
+      fetch('/api/committee').then(r => r.json()).catch(() => null),
+      fetch('/api/stack').then(r => r.json()).catch(() => null),
+    ]);
+    const [mood, savant, wake, radar, committee, stack] = res;
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    const cells = (mood && mood.cells) || [];
+    const fresh = cells.filter(c => !c.stale).length;
+    set('cb-mood', fresh + '/' + cells.length);
+    const ready = (savant && savant.cells && savant.cells.ready) || [];
+    set('cb-savant', ready.length + (ready.some(c => c.armed) ? ' (armed)' : ''));
+    set('cb-wake', (wake && wake.ready_cells) != null ? wake.ready_cells : '-');
+    const rep = radar && radar.report;
+    set('cb-radar', rep && rep.corr_gap_vs_yes != null
+      ? (rep.corr_gap_vs_yes > 0 ? '+' : '') + rep.corr_gap_vs_yes.toFixed(2) + ' n=' + rep.settled
+      : (rep ? 'n=' + rep.settled : '-'));
+    set('cb-committee', committee ? (committee.conventions || 0) + (committee.abstains ? ' (' + committee.abstains + ' abst)' : '') : '-');
+    // top savant cells (armed first, then near-misses wr>=60%)
+    const near = ((savant && savant.cells && savant.cells.near_misses) || []).slice(0, 3);
+    const rows = ready.slice(0, 3).concat(near).slice(0, 5).map(c =>
+      '<tr><td class="mono">' + (c.cell || '?') + (c.armed ? ' &#9873;' : '') + '</td>' +
+      '<td class="num">' + (c.test && c.test.wr != null ? Math.round(c.test.wr * 100) + '%' : '?') + '</td>' +
+      '<td class="num">' + (c.test && c.test.n != null ? c.test.n : '?') + '</td>' +
+      '<td class="num">' + (c.test && c.test.edge_fee_adj != null ? (c.test.edge_fee_adj * 100).toFixed(1) + 'c' : '?') + '</td></tr>').join('');
+    const body = $('cb-body');
+    if (body) body.innerHTML = rows || '<tr><td colspan="4" class="empty">no cells yet (14d history &lt; 21d test window — populates as it ages)</td></tr>';
+    const fg = radar && radar.fear_greed;
+    const st = stack || {};
+    const tall = st.tallies || {};
+    set('cb-foot',
+      'fg ' + (fg ? fg.value + ' ' + fg.label : '—') +
+      ' · stack ' + ((tall.stacked && tall.stacked.n) || 0) + 's/' + ((tall.unstacked && tall.unstacked.n) || 0) + 'u' +
+      (st.reverted_at ? ' REVERTED' : '') +
+      ' · ' + (committee && committee.last && !committee.last.abstain && committee.last.consensus != null
+        ? 'committee ' + committee.last.consensus.toFixed(2) + ' @ ' + String(committee.last.market_id || '').slice(0, 14)
+        : 'committee waiting'));
+    if (manual) note('crowd brain resynced');
+  } catch (e) {
+    if (manual) note('crowd brain refresh failed: ' + e.message);
+  }
+}
+refreshCrowd();
+setInterval(() => refreshCrowd(false), 60000);
 
 // Operator toggles for the three ordered subsystems. Same law as the lane
 // buttons: paint the intent instantly, the server reply reconciles.

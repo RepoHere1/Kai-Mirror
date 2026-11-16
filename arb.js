@@ -56,6 +56,44 @@ function dayKeyFromIso(iso) {
   return d.toISOString().slice(0, 10);
 }
 
+// ---------------------------------------------------------------------------
+// C4 CROSS-VENUE CROWD RADAR (crowd brain spec 2026-11-16, §C4).
+// Pure helpers, exported for tests. The radar records a crowd_gap series
+// (kalshi_yes_mid - pm_yes_mid) for EVERY matched pair every pass — not only
+// gap-threshold rows — so the nightly correlation vs settle has a dense
+// series. PM stays EVIDENCE-ONLY: this module never trades, never auths.
+// ---------------------------------------------------------------------------
+function pearson(xs, ys) {
+  const n = Math.min((xs || []).length, (ys || []).length);
+  if (n < 3) return null;
+  let sx = 0, sy = 0;
+  for (let i = 0; i < n; i++) { sx += xs[i]; sy += ys[i]; }
+  const mx = sx / n, my = sy / n;
+  let num = 0, dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = xs[i] - mx, b = ys[i] - my;
+    num += a * b; dx += a * a; dy += b * b;
+  }
+  if (dx <= 0 || dy <= 0) return null;
+  return num / Math.sqrt(dx * dy);
+}
+
+// One radar sample per matched pair per pass. k = Kalshi rung row (from run),
+// pm = parsed Polymarket row, gap = k.mid - pm.yes.
+function makeRadarSample(asset, k, pm, gap) {
+  return {
+    at: new Date().toISOString(),
+    asset, kalshi_ticker: k.ticker, kalshi_strike: k.strike,
+    kalshi_close_time: k.close_time || null,
+    pm_market: pm.id, pm_end_day: pm.end_day || null,
+    kalshi_yes_mid: Number(Number(k.mid).toFixed(4)),
+    pm_yes_mid: Number(Number(pm.yes).toFixed(4)),
+    gap: Number(Number(gap).toFixed(4)),
+    result: null, // 1 = Kalshi rung resolved YES, 0 = NO (settled by the server sweep)
+  };
+}
+
+
 async function fetchJson(url) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), PM_FETCH_TIMEOUT_MS);
@@ -147,7 +185,7 @@ function create(deps) {
           : (k.last != null ? Number(k.last) : null);
         if (mid == null || !(mid > 0)) continue;
         kalshiRungs++;
-        out.push({ ticker: k.ticker, strike: k.strike, close_day: dayKeyFromIso(k.close_time), ask, bid, mid, volume: k.volume });
+        out.push({ ticker: k.ticker, strike: k.strike, close_day: dayKeyFromIso(k.close_time), close_time: k.close_time || null, ask, bid, mid, volume: k.volume });
       }
       return { pair: pr, kalshi: out, pm: pm.rows };
     }));
@@ -172,6 +210,13 @@ function create(deps) {
         const k = hit[0];
         matched++;
         const gap = k.mid - pm.yes;                        // >0: Kalshi richer than PM
+        // C4 RADAR: record EVERY matched pair (dense series), then the
+        // gap-threshold logger below keeps its own selective ring.
+        try {
+          const st0 = getState().arb || {};
+          (st0.radar || (st0.radar = [])).push(makeRadarSample(r.pair.asset, k, pm, gap));
+          if (st0.radar.length > 400) st0.radar.splice(0, st0.radar.length - 400);
+        } catch (e) { /* radar is a feature, never a fault line */ }
         // ESTIMATED lock: buy Kalshi YES at ask + buy PM NO at mid + slippage.
         const kpx = k.ask != null ? k.ask : k.mid;
         const lockCost = kpx + (1 - pm.yes) + 2 * cfg.slippage_each;
@@ -217,8 +262,77 @@ function create(deps) {
     };
   }
 
-  return { run, snapshot };
+  // -------------------------------------------------------------------------
+  // C4 radar surface: dense gap series + sentiment prior + settle correlation.
+  // -------------------------------------------------------------------------
+  function radarSnapshot() {
+    const st = (getState().arb || {});
+    return {
+      gaps_total: (st.radar || []).length,
+      gaps_last_50: (st.radar || []).slice(-50).reverse(),
+      matched_last_scan: (st.last_scan && st.last_scan.matched) != null ? st.last_scan.matched : null,
+      fear_greed: st.fg ? st.fg : null,
+      fear_greed_next_poll_at: st.fg_next_at ? new Date(st.fg_next_at).toISOString() : null,
+      report: st.radar_report || null,
+      note: 'crowd_gap = kalshi_yes_mid - pm_yes_mid per matched pair, every pass. PM is evidence-only.',
+    };
+  }
+
+  // Settle radar rows whose Kalshi rung has closed. resolver(sample) must
+  // return 1 (rung YES), 0 (rung NO) or null (not settleable yet). After
+  // settling, recompute the Pearson correlation gap-vs-outcome over all
+  // settled rows (the spec's nightly crowd_gap-vs-settle report; recomputed
+  // on every sweep so it is never more than 30m stale).
+  function settleRadar(resolver) {
+    const st = (getState().arb || {});
+    const ring = st.radar || [];
+    let settledNow = 0;
+    for (const s of ring) {
+      if (s.result === 1 || s.result === 0) continue;
+      let r = null;
+      try { r = resolver(s); } catch (e) { r = null; }
+      if (r === 1 || r === 0) { s.result = r; settledNow++; }
+    }
+    const done = ring.filter((s) => s.result === 1 || s.result === 0);
+    const corr = done.length >= 3
+      ? pearson(done.map((s) => s.gap), done.map((s) => s.result))
+      : null;
+    st.radar_report = {
+      computed_at: new Date().toISOString(), settled: done.length,
+      settled_now: settledNow,
+      corr_gap_vs_yes: corr != null ? Number(corr.toFixed(4)) : null,
+      mean_gap_settled: done.length ? Number((done.reduce((a, s) => a + s.gap, 0) / done.length).toFixed(4)) : null,
+    };
+    return st.radar_report;
+  }
+
+  // Free sentiment prior: crypto fear & greed index (public, keyless).
+  // NEGATIVE CACHING (spec §C4 fence): a failed poll backs off 15m -> 30m ->
+  // 60m (cap); a success resets to the 15m cadence. The server calls this on
+  // its own interval — the module owns no timers.
+  async function pollFearGreed() {
+    const st = (getState().arb || {});
+    const now = Date.now();
+    if (st.fg_next_at && now < st.fg_next_at) return st.fg || null;
+    const j = await fetchJson('https://api.alternative.me/fng/?limit=1');
+    const d = j && Array.isArray(j.data) && j.data[0];
+    const value = d ? Number(d.value) : NaN;
+    if (!Number.isFinite(value)) {
+      st.fg_fails = (st.fg_fails || 0) + 1;
+      const backoff = Math.min(6, st.fg_fails) * 15 * 60 * 1000; // 15/30/45/60/60/60 min
+      st.fg_next_at = now + backoff;
+      st.fg_error = 'fng fetch failed (fail ' + st.fg_fails + ', backoff ' + Math.round(backoff / 60000) + 'm)';
+      return st.fg || null;
+    }
+    st.fg_fails = 0;
+    st.fg_next_at = now + 15 * 60 * 1000;
+    st.fg_error = null;
+    st.fg = { value, label: String((d && d.value_classification) || ''), at: new Date().toISOString() };
+    return st.fg;
+  }
+
+  return { run, snapshot, radarSnapshot, settleRadar, pollFearGreed };
 }
 
-module.exports = { create };
+module.exports = { create, pearson, makeRadarSample };
 

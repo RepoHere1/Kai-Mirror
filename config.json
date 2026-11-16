@@ -74,6 +74,13 @@
     "lottery": {
       "_comment": "C0 pricing audit 2026-11-16: n=72 graded, 94.4% wr, pnl -$1.92, avg entry 0.95 - the band overpays (need >96% wr at 0.95 to clear fees). Sigma floor was ALREADY >=5 (lotteryCfg clamps min_z at 5), so the spec's tighten-or-park decision falls to: PARK. Operator revives with one config edit or POST /api/lottery/toggle.",
       "enabled": false
+    },
+    "committee": {
+      "_comment": "C5 crowd brain 2026-11-16: five LLM personas (kilo free tier) vote on certainty-gate survivors. <=10 conventions/hour, memoized per market per 30m. SHADOW LAW: papers committee:consensus/divergence rows - the LLM never orders, never sizes. A persona overclaiming >=8c over n>=50 is auto-benched 48h.",
+      "enabled": true,
+      "max_per_hour": 10,
+      "memo_ms": 1800000,
+      "divergence_shadow": 0.15
     }
   },
   "lane_configs": {

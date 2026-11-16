@@ -357,5 +357,5 @@ function create(deps) {
   return { start, stop, pass, snapshot };
 }
 
-module.exports = { create };
+module.exports = { create, bandLabel };
 

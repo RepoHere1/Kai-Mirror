@@ -58,4 +58,49 @@ function pressLevel(stats, ticker, entryPrice) {
   return { level: 1, n: s.n, winRate };
 }
 
-module.exports = { assetOf, bucketOf, grade, pressLevel };
+// ---------------------------------------------------------------------------
+// C6 CONVICTION STACKING (crowd brain spec 2026-11-16, §C6).
+// When >= 3 INDEPENDENT evidence sources align on one candidate (armed savant
+// cell, whale-wake signal, committee consensus, good-hour, crowd mood) the
+// press level climbs the EXISTING ladder — the ladder itself is unchanged,
+// only its inputs multiply. Caps are absolute: never above level 2, and the
+// per-order dollar caps ($0.50 data-buy / $1.05 extremes) still run at the
+// booking site — stacking may never breach them.
+// ---------------------------------------------------------------------------
+const STACK_SOURCES = ['savant_cell', 'whale_wake', 'committee', 'good_hour', 'mood'];
+
+// sources: array of true-aligned source names (from STACK_SOURCES).
+// >=4 sources -> level 2, >=3 -> level 1.5, else no lift.
+function stackMap(sources) {
+  const n = (Array.isArray(sources) ? sources : []).filter(
+    (s) => STACK_SOURCES.includes(s)).length;
+  if (n >= 4) return 2;
+  if (n >= 3) return 1.5;
+  return 1;
+}
+
+// The effective press level: the stack may LIFT the settled-trade level, never
+// lower it, and never above 2.
+function stackedPressLevel(press, sources) {
+  const base = press && Number.isFinite(Number(press.level)) ? Number(press.level) : 1;
+  return Math.min(2, Math.max(base, stackMap(sources)));
+}
+
+// AUTO-REVERT GATE (spec §C6): if stacked entries underperform unstacked over
+// the first >=100 stacked settles, the multiplier reverts to 1.0 until the
+// operator resets it. tallies: {stacked:{n,wins}, unstacked:{n,wins}}.
+function stackAllowed(tallies) {
+  const t = tallies || {};
+  const s = t.stacked || {}, u = t.unstacked || {};
+  if (!(Number(s.n) >= 100)) return { ok: true, n: Number(s.n) || 0 };
+  const sWr = s.wins / s.n;
+  const uWr = (u.n > 0) ? (u.wins / u.n) : null;
+  if (uWr == null) return { ok: true, n: s.n }; // no control group yet: keep watching
+  return { ok: sWr >= uWr, n: s.n,
+    stacked_wr: Number(sWr.toFixed(4)), unstacked_wr: Number(uWr.toFixed(4)),
+    reason: sWr >= uWr ? null : 'stacked wr ' + sWr.toFixed(3) + ' < unstacked ' + uWr.toFixed(3) + ' over n=' + s.n };
+}
+
+module.exports = { assetOf, bucketOf, grade, pressLevel,
+  STACK_SOURCES, stackMap, stackedPressLevel, stackAllowed };
+

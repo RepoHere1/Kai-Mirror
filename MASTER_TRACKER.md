@@ -784,6 +784,71 @@ streaks on first settle sweeps; the C0 hour-mix shift on tomorrow's
 scoreboard; certainty sample rate at min_z 2.5. Phase 2 (C2 whale-wake learn
 + C4 radar) per spec build order. Push is the operator's ritual (git manual).
 
+---
+
+## 2026-11-16 (later) — CROWD BRAIN PHASES 2+3 SHIPPED (C2 + C4 + C5 + C6)
+
+Operator order "do them all": the remaining four components of spec c20f5d5,
+mirror-only, LIVE untouched (spec §6). All tests green (21/21 unit incl. 17
+new), node --check clean, deployed boot 178, all endpoints live-verified.
+
+**C2 — whale-wake LEARN stage:** `whale_wake.js` (pure) + `whale_prints`
+table (trading.db). Every whale print the free #4 logger sees is persisted;
+a 15m sweep settles prints SPOT-AT-CLOSE (zero API — the whale scan only
+ever sees status=open markets, so Kalshi finalize is unobservable there)
+and refolds P(win | whale burst at price_ref band R, minutes-to-close band
+M, asset A, side S) with side-relative edge vs quote. `act_ready` = n>=40
+AND edge>=4c — a LABEL only; the ACT lane does not exist until the operator
+builds it. Surface: `GET /api/whale-wake` (day one: cells=0 fed=0 — table is
+new; populates as prints settle).
+
+**C4 — cross-venue crowd radar (arb.js extension):** dense crowd_gap series
+(kalshi_yes_mid - pm_yes_mid) recorded for EVERY matched pair every 60s pass
+(400-ring, separate from the threshold gaps ring); free keyless fear&greed
+poll (alternative.me) on a 15m cadence with negative-cache backoff
+15/30/45/60m (live: 10 "Extreme Fear"); 30m sweep settles samples
+spot-at-close and recomputes the Pearson gap-vs-YES report. PM stays
+evidence-only — never trades, no new auth. Surface: `GET /api/radar`
+(day one: gaps=0 — PM currently lists only touch contracts; the machinery
+records the moment a close-based pair matches).
+
+**C5 — committee of degens:** `committee.js` (pure core: 5 personas —
+WHALE/DEGEN/MARKET_MAKER/TOURIST/SAVANT — strict-JSON vote parser,
+consensus/spread/degen-divergence ensemble, 48h bench gate, shared tape
+builder) + kilo.chat wiring (20s timeout built in, free-tier chain).
+Convenes ONLY on certainty-gate survivors, <=10/hour, memoized per market
+per 30m, fire-and-forget (never delays an entry). SHADOW LAW: every valid
+convention papers `committee:consensus` (+`committee:divergence` when the
+blocks split >=15c) as YES-side shadow rows with claimed=ensemble p_yes;
+persona votes persist in `committee_conventions`, settle spot-at-close,
+and a persona overclaiming >=8c over n>=50 is auto-benched 48h. Gateway
+down = silent abstain. Surface: `GET /api/committee` (per-persona
+calibration) + `committee` tape line. Config: `runtime.committee`.
+
+**C6 — conviction stacking:** `conviction.js` gains stackMap/stackedPress-
+Level/stackAllowed. In runAllNoEntries, five zero-API source lookups run per
+candidate (armed savant cell on our side/band, act_ready whale-wake cell on
+our side, recent committee consensus >=0.6 implied, good-hour, mood
+continuation -2/+2 non-stale); >=3 aligned lift the press ladder (1.5x at
+3, 2x at 4+), never above 2x, per-order caps untouched at the booking site
+($0.50/$1.05 law). Stacked entries are tagged (`position.stack`, trade row,
+`state.lanes.all_no.last_stack`), tallied at every settle
+(`state.stack`), and the multiplier AUTO-REVERTS to 1.0 if stacked wr <
+unstacked wr over the first 100 stacked settles. Proven armed savant cells
+may widen the lane ceiling by at most +2 slots. Surface: `GET /api/stack`.
+
+**Dashboard:** one CROWD BRAIN card (dry-home.html, house card pattern,
+own 60s refresh clock — five component states + top savant cells + fg +
+stack tallies + last committee consensus).
+
+WATCH NEXT: first committee convention (fires when a certainty candidate
+passes; kilo free tier may abstain — that is the honest state);
+whale_prints accumulating to the first n>=40 cells; radar gaps when PM
+lists close-based contracts again; stack tallies on settled entries (the
+five sources rarely align — that is by design, stacking is an AND-gate).
+Phase 4 of the spec = watch-and-grade. Push stays the operator's ritual.
+
+
 
 
 

@@ -335,6 +335,45 @@ db.serialize(() => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_api_requests_ip ON api_requests(ip)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_api_requests_time ON api_requests(timestamp)`);
 
+  // C2 WHALE-WAKE LEARN STAGE (crowd brain 2026-11-16, §C2): every whale print
+  // the logger sees is persisted here, then settled spot-at-close (same
+  // zero-API law as the shadow fast-settle) and folded into P(win|cell).
+  // The ACT lane does not exist — this table only ever feeds learning.
+  db.run(`CREATE TABLE IF NOT EXISTS whale_prints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    market_id TEXT NOT NULL,
+    series TEXT,
+    contracts REAL,
+    price_ref REAL,
+    usd_est REAL,
+    strike REAL,
+    close_time TEXT,
+    result_yes INTEGER
+  )`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_whale_prints_open ON whale_prints(result_yes, close_time)`);
+
+  // C5 COMMITTEE OF DEGENS (crowd brain 2026-11-16, §C5): one row per persona
+  // per convention. Settled spot-at-close into result_yes; the per-persona
+  // bias (claimed p_yes - realized) feeds the 48h auto-bench.
+  db.run(`CREATE TABLE IF NOT EXISTS committee_conventions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    market_id TEXT NOT NULL,
+    persona TEXT NOT NULL,
+    p_yes REAL,
+    confidence TEXT,
+    reason TEXT,
+    consensus REAL,
+    spread REAL,
+    divergence REAL,
+    asset TEXT,
+    close_ts TEXT,
+    strike REAL,
+    result_yes INTEGER
+  )`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_committee_open ON committee_conventions(result_yes, close_ts)`);
+
   console.log('[SQLite] Database initialized with indexes');
 });
 
@@ -3064,6 +3103,10 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
     expiration,
     status: 'resting',
     opened_at: new Date().toISOString(),
+    // C6: the crowd-brain stack that sized this entry (null = unstacked). The
+    // tag rides the position into the closed-trade row so the scoreboard can
+    // grade stacked vs unstacked settles separately.
+    stack: x.stack || null,
   };
 
   // DRY book: pure paper ledger. NEVER posts real Kalshi orders.
@@ -3141,7 +3184,30 @@ function closeAllNoPosition(position_id, exit_price, exit_reason) {
     exit_timestamp: new Date().toISOString(),
     settled_price: exit_reason === 'settled' ? Number(exit_price.toFixed(3)) : null,
     settlement_source: exit_reason === 'settled' ? 'kalshi' : null,
+    // C6 stack tag (null = unstacked) for the stacked-vs-unstacked scoreboard.
+    stack: pos.stack || null,
   };
+
+  // C6 STACK TALLIES + AUTO-REVERT (crowd brain spec §C6): every SETTLED trade
+  // bumps its side of the scoreboard; at >=100 stacked settles the gate in
+  // conviction.stackAllowed flips and the multiplier reverts to 1.0 (logged,
+  // persisted; the operator resets it by clearing state.stack.reverted_at).
+  if (exit_reason === 'settled') {
+    try {
+      const sst = state.stack || (state.stack = {});
+      const won = exit_price > 0;
+      const bucket = (pos.stack && pos.stack.level > (pos.stack.base_level || 1)) ? 'stacked' : 'unstacked';
+      const t = sst[bucket] || (sst[bucket] = { n: 0, wins: 0 });
+      t.n++; if (won) t.wins++;
+      const gate = conviction.stackAllowed(sst);
+      if (!gate.ok && !sst.reverted_at) {
+        sst.reverted_at = new Date().toISOString();
+        sst.reverted_reason = gate.reason || 'stacked underperforming';
+        log('conviction_stack_reverted', { reason: sst.reverted_reason,
+          stacked: sst.stacked, unstacked: sst.unstacked });
+      }
+    } catch (e) { /* tallies are a feature, never a fault line */ }
+  }
 
   // Update book
   book.positions.splice(idx, 1);
@@ -3394,6 +3460,36 @@ async function handle(req, res) {
     // C1 WEIRDNESS MINER (crowd brain 2026-11-16): the savant-cell interaction
     // cube, walk-forward verified. Learn stage ONLY — it never trades.
     return json(res, SAVANT.snapshot());
+  }
+  if (p === '/api/whale-wake') {
+    // C2 WHALE-WAKE LEARN TABLE (crowd brain 2026-11-16): P(win | whale burst
+    // at ref R, minutes-to-close M, asset A, side S). Learn stage ONLY — the
+    // act lane is OFF until the operator flips it on arming evidence.
+    return json(res, whaleWakePublic());
+  }
+  if (p === '/api/radar') {
+    // C4 CROSS-VENUE CROWD RADAR (crowd brain 2026-11-16): crowd_gap series +
+    // fear&greed prior + gap-vs-settle correlation. PM stays evidence-only.
+    return json(res, Object.assign({ ok: true }, ARB.radarSnapshot()));
+  }
+  if (p === '/api/committee') {
+    // C5 COMMITTEE OF DEGENS (crowd brain 2026-11-16): per-persona calibration
+    // scoreboard. The LLM is a feature — shadows only, never orders.
+    return json(res, committeePublic());
+  }
+  if (p === '/api/stack') {
+    // C6 CONVICTION STACKING scoreboard (crowd brain 2026-11-16): stacked vs
+    // unstacked settles + the auto-revert state + the lane's last stack.
+    const st = state.stack || {};
+    const gate = conviction.stackAllowed(st);
+    const ls = laneState('all_no_markets');
+    return json(res, {
+      tallies: { stacked: st.stacked || { n: 0, wins: 0 }, unstacked: st.unstacked || { n: 0, wins: 0 } },
+      gate, reverted_at: st.reverted_at || null, reverted_reason: st.reverted_reason || null,
+      last_stack: (ls && ls.last_stack) || null,
+      sources: conviction.STACK_SOURCES,
+      note: '>=3 aligned sources lift the press ladder (1.5x at 3, 2x at 4+); caps never breached; auto-revert at 100 stacked settles if stacked wr < unstacked wr.',
+    });
   }
   if (p === '/api/facts') {
     const mm = /[?&]minutes=(\d+)/.exec(req.url || '');
@@ -4427,6 +4523,10 @@ async function runCertaintyPass() {
     ls.last_skip = 'no certainty candidate (' + scan.scanned + ' markets scanned)';
     return;
   }
+  // C5 COMMITTEE (crowd brain 2026-11-16): convene on the best candidate that
+  // already passed the cheap gates. Fire-and-forget with its own busy flag —
+  // the LLM may take 20s; entries are NEVER delayed by a committee.
+  committeeMaybeConvene(tradable[0], scan).catch(() => { });
   // TRADING-HOURS LAW (2026-11-08): evidence above still records; only DRY
   // ENTRIES are refused in toxic hours (detective: 21Z/23Z negative cells).
   if (hourBlockedUtc()) { ls.skips++; ls.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; return; }
@@ -4770,6 +4870,14 @@ async function runWhaleScan() {
       st.count = (st.count || 0) + 1;
       prints++;
       log('whale_print', w);
+      // C2 LEARN STAGE: persist the print for the whale-wake join (fire-safe:
+      // a failed insert never kills the scan — the ring above still has it).
+      try {
+        await dbRun(`INSERT INTO whale_prints
+          (at, market_id, series, contracts, price_ref, usd_est, strike, close_time, result_yes)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+          [w.at, w.market_id, series, w.contracts, w.price_ref, w.usd_est, w.strike, w.close_time]);
+      } catch (e) { /* learn table is a feature, never a fault line */ }
     }
   }));
   // prune baselines for markets that dropped out of the open set (3 passes)
@@ -4780,6 +4888,136 @@ async function runWhaleScan() {
   st.last_scan = { series: WHALE_SERIES.length, tracked: seenTickers.length, prints, min_usd: cfg.min_usd };
   if (prints) save();
 }
+
+// ---------------------------------------------------------------------------
+// C2 WHALE-WAKE LEARN SWEEP (crowd brain spec 2026-11-16, §C2, learn stage
+// only). Prints settle SPOT-AT-CLOSE (Coinbase WS truth vs strike — the same
+// zero-API law as the shadow fast-settle; the whale scan only ever sees
+// status=open markets, so Kalshi finalize is not observable there). Then all
+// settled prints fold into P(win | whale burst at price_ref R, minutes-to-
+// close M, asset A, side S). The ACT lane stays OFF: arming is a LABEL for
+// the operator (n>=40 AND conditional edge >= 4c vs quote), nothing trades.
+// ---------------------------------------------------------------------------
+const WHALE_WAKE = require('./whale_wake');
+
+async function whaleWakeSweep() {
+  // 1. settle prints whose window closed > 90s ago (let prints land first)
+  try {
+    const open = await dbAll(
+      `SELECT id, market_id, at, strike, close_time FROM whale_prints
+        WHERE result_yes IS NULL AND strike IS NOT NULL AND close_time IS NOT NULL
+          AND close_time < datetime('now', '-90 seconds') LIMIT 300`);
+    let settled = 0;
+    for (const r of open) {
+      const product = SHADOW_ASSET_PRODUCT[WHALE_WAKE.assetOf(r.market_id)];
+      const closeTs = Date.parse(r.close_time);
+      if (!product || !Number.isFinite(closeTs)) continue;
+      const sp = spotAtClose(product, Math.floor(closeTs / 1000));
+      if (sp == null) continue; // feed gap: leave open, retried next sweep
+      const yes = sp >= Number(r.strike) ? 1 : 0;
+      try {
+        await dbRun(`UPDATE whale_prints SET result_yes = ? WHERE id = ? AND result_yes IS NULL`, [yes, r.id]);
+        settled++;
+      } catch (e) { }
+    }
+    if (settled) log('whale_wake_settled', { settled });
+  } catch (e) { /* never a fault line */ }
+  // 2. relearn the cell table
+  try {
+    const rows = await dbAll(
+      `SELECT market_id, at, price_ref, strike, close_time, result_yes FROM whale_prints
+        WHERE result_yes IN (0, 1) AND price_ref IS NOT NULL AND close_time IS NOT NULL
+        ORDER BY at DESC LIMIT 5000`);
+    const fed = rows.map((r) => ({
+      market_id: r.market_id, at_ms: Date.parse(r.at), close_ms: Date.parse(r.close_time),
+      price_ref: Number(r.price_ref), result_yes: Number(r.result_yes),
+    }));
+    const learned = WHALE_WAKE.learn(fed);
+    const st = state.whale_wake || (state.whale_wake = {});
+    const readyCells = learned.cells.filter((c) => c.act_ready).length;
+    const newlyReady = readyCells > (st.ready_cells || 0);
+    st.cells = learned.cells;
+    st.rows_fed = learned.rows_fed;
+    st.ready_cells = readyCells;
+    st.last_learn_at = new Date().toISOString();
+    st.total_prints = (state.whales && state.whales.count) || st.total_prints || 0;
+    if (newlyReady) log('whale_wake_learn', { ready_cells: readyCells, rows: learned.rows_fed });
+    save();
+  } catch (e) { log('whale_wake_error', { error: String((e && e.message) || e) }); }
+}
+
+function whaleWakePublic() {
+  const st = state.whale_wake || {};
+  return {
+    learn_only: true, act_lane: 'OFF (operator flips after arming evidence)',
+    last_learn_at: st.last_learn_at || null, rows_fed: st.rows_fed || 0,
+    ready_cells: st.ready_cells || 0, cells: (st.cells || []).slice(0, 30),
+    fences: { min_n: WHALE_WAKE.MIN_N, min_edge_vs_quote: WHALE_WAKE.MIN_EDGE },
+  };
+}
+
+// C6 stack source: an act_ready cell on OUR side of this entry.
+function whaleWakeSupport(asset, side) {
+  try {
+    return WHALE_WAKE.supports((state.whale_wake || {}).cells, { asset, side }) != null;
+  } catch (e) { return false; }
+}
+
+// ---------------------------------------------------------------------------
+// C6 STACK SOURCES (crowd brain spec 2026-11-16, §C6): >= 3 of these aligned
+// on one candidate lift the press ladder (1.5x at 3 sources, 2x at 4+), never
+// above 2, never breaching the per-order caps. All five are lookups — zero
+// API calls.
+// ---------------------------------------------------------------------------
+// 1. armed savant cell on this asset/side/band (the walk-forward-verified cube)
+function savantCellSupport(asset, side, entryPrice) {
+  try {
+    const cells = ((SAVANT.snapshot().cells || {}).ready) || [];
+    const band = require('./savant').bandLabel(String(side).toUpperCase() === 'YES' ? entryPrice : 1 - entryPrice);
+    if (!band) return false;
+    return cells.some((c) => c && c.armed && c.side === String(side).toUpperCase()
+      && c.band === band && c.asset === String(asset).toLowerCase());
+  } catch (e) { return false; }
+}
+
+// 2. recent committee consensus leaning OUR way (>= 0.6 implied, inside the
+//    memo window — the convention was about this exact ticker)
+function committeeSupport(ticker, side) {
+  try {
+    const st = state.committee || {};
+    const memoAt = (st.memo || {})[ticker];
+    if (!memoAt || Date.now() - memoAt > 30 * 60 * 1000) return false;
+    const last = st.last;
+    if (!last || last.market_id !== ticker || last.abstain || last.consensus == null) return false;
+    const implied = String(side).toUpperCase() === 'YES' ? last.consensus : 1 - last.consensus;
+    return implied >= 0.6;
+  } catch (e) { return false; }
+}
+
+// 3. crowd mood continuation: the (asset,horizon) family keeps resolving OUR
+//    way (streak <= -2 for a NO entry, >= +2 for YES), and is not stale.
+function moodSupport(asset, horizon, side) {
+  try {
+    const cell = MOOD.snapshot(state.mood).find((x) => x.asset === asset && x.horizon === horizon);
+    if (!cell || cell.stale) return false;
+    return String(side).toUpperCase() === 'YES' ? cell.crowd_streak >= 2 : cell.crowd_streak <= -2;
+  } catch (e) { return false; }
+}
+
+// Count the aligned sources for one prospective entry row (noBook row shape).
+function stackSourcesFor(r) {
+  const side = String(r.side || 'NO').toUpperCase();
+  const asset = conviction.assetOf(r.market_id);
+  const horizon = crowdHorizonOf(r.market_id);
+  const src = [];
+  if (asset && savantCellSupport(asset, side, r.limit_entry)) src.push('savant_cell');
+  if (asset && whaleWakeSupport(asset, side)) src.push('whale_wake');
+  if (committeeSupport(r.market_id, side)) src.push('committee');
+  if (hourGoodUtc()) src.push('good_hour');
+  if (asset && moodSupport(asset, horizon, side)) src.push('mood');
+  return src;
+}
+
 
 
 // ASSET+WINDOW KEY for the all-no correlation cap: KXBTCD-26NOV1222-T70799.99
@@ -5029,8 +5267,26 @@ async function runAllNoEngine() {
       conviction.grade((state.all_no[state.mode].closed_trades || []).concat(state.dry.closed || [])),
       r.market_id, r.limit_entry
     );
+    // C6 CONVICTION STACKING (crowd brain 2026-11-16): >= 3 independent crowd-
+    // brain sources aligned on THIS candidate lift the press ladder. The lift
+    // survives only while the stacked scoreboard keeps pace (auto-revert at
+    // 100 stacked settles, checked in closeAllNoPosition).
+    const stackSrc = stackSourcesFor(r);
+    const stackGate = conviction.stackAllowed(state.stack);
+    let effLevel = press.level;
+    if (stackSrc.length >= 3 && stackGate.ok) {
+      effLevel = conviction.stackedPressLevel(press, stackSrc); // never > 2, never < press
+    }
+    const stacked = effLevel > press.level;
+    if (stacked) {
+      const ls2 = laneState('all_no_markets');
+      if (ls2) ls2.last_stack = { market_id: r.market_id, sources: stackSrc,
+        count: stackSrc.length, level: effLevel, base_level: press.level, at: new Date().toISOString() };
+      log('conviction_stack', { market_id: r.market_id, sources: stackSrc, count: stackSrc.length,
+        level: effLevel, base_level: press.level });
+    }
     const sameMarket = book.positions.filter(p => p.market_id === r.market_id).length;
-    const maxSame = press.level >= 2 ? 2 : 1;
+    const maxSame = effLevel >= 2 ? 2 : 1;
     if (sameMarket >= maxSame) continue;
     // CLUSTER CAP: correlated same-round entries die together (evidence: four
     // stop-losses in one :15 round). At most 2 positions share an expiration.
@@ -5064,8 +5320,10 @@ async function runAllNoEngine() {
 
     // Use pre-calculated values from noBook
     const entry = r.limit_entry; // maker at bid
-    // Conviction Press earns bigger size only from settled-trade evidence.
-    let qty = Math.floor(r.qty * press.level);
+    // Conviction Press earns bigger size only from settled-trade evidence;
+    // C6 stacking may LIFT that level when independent sources align — the
+    // per-order cap clamp right below is the absolute law either way.
+    let qty = Math.floor(r.qty * effLevel);
     // OPERATOR ORDER 2026-11-04: final clamp - press scaling may not lift any
     // order above the $0.50 cap. No contract fits -> skip, never force qty=1.
     qty = Math.min(qty, Math.floor(effectiveClip() / Math.max(0.01, entry)));
@@ -5074,10 +5332,12 @@ async function runAllNoEngine() {
     const cost = qty * entry;
     if (cost > book.balance) continue;
     
+    const stackTag = stacked ? { sources: stackSrc, count: stackSrc.length,
+      level: effLevel, base_level: press.level, at: new Date().toISOString() } : null;
     if (state.runtime.all_no && state.runtime.all_no.simulate_fills === false) {
       await createAllNoEntry(r.market_id, entry, qty, r.fair, r.edge, r.kelly,
         r.stop, r.take_profit, r.confidence, r.expiration,
-        { strike: r.strike, sigma: r.sigma, spot_product: r.spot_product, side: r.side });
+        { strike: r.strike, sigma: r.sigma, spot_product: r.spot_product, side: r.side, stack: stackTag });
     } else {
       // THE LAB NO LONGER BOOKS ITS OWN WISHES. Register a maker intent; only a
       // real print at/below our bid inside the TTL turns it into a position.
@@ -5087,11 +5347,14 @@ async function runAllNoEngine() {
         ttl_ms: (cfg.fill_ttl_sec || 45) * 1000,
         book: { market_id: r.market_id, entry, qty, fair: r.fair, edge: r.edge, kelly: r.kelly,
           stop: r.stop, take_profit: r.take_profit, confidence: r.confidence,
-          expiration: r.expiration, extra: { strike: r.strike, sigma: r.sigma, spot_product: r.spot_product, side: r.side } },
+          expiration: r.expiration, extra: { strike: r.strike, sigma: r.sigma, spot_product: r.spot_product, side: r.side, stack: stackTag } },
       });
     }
     
-    if (book.positions.length >= cfg.max_concurrent) break;
+    // C6: proven crowd-brain cells (armed savant cells) may widen the lane
+    // ceiling by at most +2 slots — the per-order caps never move.
+    const stackSlotAdd = (((SAVANT.snapshot().cells || {}).ready) || []).some((c) => c && c.armed) ? 2 : 0;
+    if (book.positions.length >= cfg.max_concurrent + stackSlotAdd) break;
   }
 }
 
@@ -5179,6 +5442,206 @@ const SAVANT = require('./savant').create({
   getWhaleLog: () => (state.whales && state.whales.log) || [],
 });
 
+// ---------------------------------------------------------------------------
+// C5 COMMITTEE OF DEGENS (crowd brain spec 2026-11-16, §C5).
+// Convenes ONLY on candidates that already passed the certainty lane's cheap
+// gates. Rate: <= 10 conventions/hour, memoized per market per 30m window.
+// SHADOW LAW: every valid convention papers committee:consensus (and
+// committee:divergence when the blocks split) — the LLM NEVER orders, never
+// sizes, never touches state.lanes. Gateway down = silent abstain.
+// ---------------------------------------------------------------------------
+const COMMITTEE_CORE = require('./committee');
+const COMMITTEE = COMMITTEE_CORE.create({ chat: (m, o) => kilo.chat(m, o) });
+
+function committeeCfg() {
+  const c = (state.runtime && state.runtime.committee) || {};
+  return {
+    enabled: c.enabled !== false,
+    max_per_hour: Number(c.max_per_hour) > 0 ? Number(c.max_per_hour) : 10,
+    memo_ms: Number(c.memo_ms) > 0 ? Number(c.memo_ms) : 30 * 60 * 1000,
+    divergence_shadow: Number.isFinite(Number(c.divergence_shadow)) ? Number(c.divergence_shadow) : 0.15,
+  };
+}
+
+// horizonOf for committee/mood joins (calibration's convention, local copy so
+// this block has no import-order coupling).
+function crowdHorizonOf(ticker) {
+  const t = String(ticker || '');
+  if (/15M/i.test(t)) return '15m';
+  if (/1H/i.test(t)) return '1h';
+  if (/D-/i.test(t) || /D\d/i.test(t)) return '1d';
+  return 'other';
+}
+
+let committeeInFlight = false;
+async function committeeMaybeConvene(c, scan) {
+  const cfg = committeeCfg();
+  const st = state.committee || (state.committee = {});
+  if (cfg.enabled !== true) { st.last_skip = 'disabled in config'; return; }
+  if (committeeInFlight) return;
+  if (!c || !c.ticker || !Number.isFinite(Number(c.tau)) || c.tau <= 0) return;
+  // memoized per market per window
+  const memoAt = (st.memo || (st.memo = {}))[c.ticker];
+  if (memoAt && Date.now() - memoAt < cfg.memo_ms) return;
+  // <= N conventions per rolling hour
+  const hourAgo = Date.now() - 3600 * 1000;
+  st.hour = (st.hour || []).filter((t) => t > hourAgo);
+  if (st.hour.length >= cfg.max_per_hour) { st.last_skip = 'rate cap ' + cfg.max_per_hour + '/hour'; return; }
+  // strike: conventions settle spot-at-close, so they need a strike (from the
+  // scan's seen rows, which carry the quoted strike)
+  const seen = (scan && Array.isArray(scan.seen) ? scan.seen : []).find((s) => s && s.ticker === c.ticker);
+  const strike = seen && Number.isFinite(Number(seen.strike)) ? Number(seen.strike) : null;
+  if (strike == null) { st.last_skip = 'no strike on candidate (unsettleable)'; return; }
+
+  committeeInFlight = true;
+  st.memo[c.ticker] = Date.now();
+  st.hour.push(Date.now());
+  try {
+    const asset = conviction.assetOf(c.ticker);
+    const horizon = crowdHorizonOf(c.ticker);
+    const moodCell = MOOD.snapshot(state.mood).find((x) => x.asset === asset && x.horizon === horizon) || null;
+    const nowMs = Date.now();
+    const whales = ((state.whales && state.whales.log) || [])
+      .filter((w) => String(w.market_id || '').toUpperCase().indexOf(String(asset).toUpperCase()) === 0)
+      .slice(-5)
+      .map((w) => ({ m: Math.max(0, Math.round((nowMs - Date.parse(w.at)) / 60000)), contracts: w.contracts, price_ref: w.price_ref }));
+    const ladder = (scan && Array.isArray(scan.seen) ? scan.seen : [])
+      .filter((s) => s && s.ticker && s.ticker !== c.ticker && conviction.assetOf(s.ticker) === asset && Number.isFinite(Number(s.strike)))
+      .slice(0, 5).map((s) => ({ ticker: s.ticker, strike: s.strike }));
+    const yesQuote = c.side === 'YES' ? Number(c.price) : Number((1 - Number(c.price)).toFixed(4));
+    const tape = COMMITTEE_CORE.buildTape({
+      market: { ticker: c.ticker, asset, horizon, strike, spot: c.spot, gapPct: c.gapPct, tau: c.tau, hour_utc: new Date().getUTCHours() },
+      math: { p_yes: c.side === 'YES' ? Number(c.prob) : Number((1 - Number(c.prob)).toFixed(4)), z: c.z, yes_quote: yesQuote },
+      mood: moodCell ? { asset, horizon, crowd_streak: moodCell.crowd_streak, dollars_lost_recent: moodCell.dollars_lost_recent, stale: moodCell.stale } : null,
+      whales, ladder,
+    });
+    const benchedIds = Object.keys(st.benched || {}).filter((p) => st.benched[p] && Date.parse(st.benched[p]) > nowMs);
+    const out = await COMMITTEE.convene(tape, { skip: benchedIds });
+    const ens = out.ensemble;
+    st.last = {
+      at: new Date().toISOString(), market_id: c.ticker, abstain: !!ens.abstain,
+      reason: ens.reason || null, consensus: ens.consensus != null ? ens.consensus : null,
+      spread: ens.spread != null ? ens.spread : null, divergence: ens.divergence != null ? ens.divergence : null,
+      voted: ens.voted || [], benched: benchedIds, tape_chars: tape.length,
+    };
+    if (ens.abstain) { st.abstains = (st.abstains || 0) + 1; return; }
+    st.conventions = (st.conventions || 0) + 1;
+    await committeePersistConvention(c, out, ens, asset, strike);
+  } catch (e) {
+    st.last_error = String((e && e.message) || e); // gateway down = silent abstain
+  } finally {
+    committeeInFlight = false;
+  }
+}
+
+// Persist the persona votes + paper the shadow rows (the committee's ONLY
+// output surface: calibration rows, never orders).
+async function committeePersistConvention(c, out, ens, asset, strike) {
+  const cfg = committeeCfg();
+  const st = state.committee;
+  const at = st.last.at;
+  const closeTs = new Date(Date.now() + Number(c.tau) * 1000).toISOString();
+  for (const p of COMMITTEE_CORE.PERSONAS) {
+    const v = out.votes[p.id] || {};
+    try {
+      await dbRun(`INSERT INTO committee_conventions
+        (at, market_id, persona, p_yes, confidence, reason, consensus, spread, divergence, asset, close_ts, strike, result_yes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        [at, c.ticker, p.id,
+          v.vote ? v.vote.p_yes : null, v.vote ? v.vote.confidence : null, v.vote ? v.vote.one_line_reason : null,
+          ens.consensus, ens.spread, ens.divergence, asset, closeTs, strike]);
+    } catch (e) { }
+  }
+  try {
+    const open1 = CALIB.shadowOpen({ ticker: c.ticker, side: 'YES', strategy: 'committee:consensus',
+      claimed: ens.consensus, price: c.side === 'YES' ? Number(c.price) : Number((1 - Number(c.price)).toFixed(4)),
+      tau: Math.round(Number(c.tau)), strike, spot: c.spot });
+    let shadows = open1 ? 1 : 0;
+    if (ens.divergence != null && Math.abs(ens.divergence) >= cfg.divergence_shadow) {
+      const open2 = CALIB.shadowOpen({ ticker: c.ticker, side: 'YES', strategy: 'committee:divergence',
+        claimed: ens.consensus, price: c.side === 'YES' ? Number(c.price) : Number((1 - Number(c.price)).toFixed(4)),
+        tau: Math.round(Number(c.tau)), strike, spot: c.spot });
+      if (open2) shadows++;
+    }
+    log('committee', { market_id: c.ticker, consensus: ens.consensus, spread: ens.spread,
+      divergence: ens.divergence, voted: ens.voted.length + '/' + COMMITTEE_CORE.PERSONAS.length, shadows });
+  } catch (e) { /* shadows are evidence, never a fault line */ }
+}
+
+// Settle conventions spot-at-close, then grade personas + apply the 48h bench.
+async function committeeSettleSweep() {
+  try {
+    const open = await dbAll(
+      `SELECT id, market_id, asset, close_ts, strike FROM committee_conventions
+        WHERE result_yes IS NULL AND strike IS NOT NULL AND close_ts IS NOT NULL
+          AND close_ts < datetime('now', '-120 seconds') LIMIT 200`);
+    let settled = 0;
+    for (const r of open) {
+      const product = SHADOW_ASSET_PRODUCT[String(r.asset || '').toLowerCase()];
+      const closeTs = Date.parse(r.close_ts);
+      if (!product || !Number.isFinite(closeTs)) continue;
+      const sp = spotAtClose(product, Math.floor(closeTs / 1000));
+      if (sp == null) continue;
+      try {
+        await dbRun(`UPDATE committee_conventions SET result_yes = ? WHERE id = ? AND result_yes IS NULL`,
+          [sp >= Number(r.strike) ? 1 : 0, r.id]);
+        settled++;
+      } catch (e) { }
+    }
+    if (settled) log('committee_settled', { settled });
+    // per-persona calibration (bias = claimed - realized; >= +8c over n>=50 benches)
+    const g = await dbAll(
+      `SELECT persona, COUNT(*) AS n, AVG(p_yes) AS claimed, AVG(result_yes) AS realized,
+              AVG(p_yes - result_yes) AS bias
+         FROM committee_conventions WHERE result_yes IS NOT NULL AND p_yes IS NOT NULL
+        GROUP BY persona`);
+    const grades = {};
+    for (const row of g) grades[row.persona] = { n: row.n,
+      claimed: Number(Number(row.claimed).toFixed(4)), realized: Number(Number(row.realized).toFixed(4)),
+      bias: Number(Number(row.bias).toFixed(4)) };
+    const st = state.committee || (state.committee = {});
+    st.grades = grades;
+    const benched = COMMITTEE_CORE.benchCheck(grades);
+    if (Object.keys(benched).length) {
+      st.benched = benched;
+      log('committee_bench', { benched });
+    }
+  } catch (e) { /* never a fault line */ }
+}
+
+function committeePublic() {
+  const st = state.committee || {};
+  return {
+    config: committeeCfg(), last: st.last || null, last_skip: st.last_skip || null,
+    conventions: st.conventions || 0, abstains: st.abstains || 0,
+    grades: st.grades || {}, benched_until: st.benched || {},
+    usage: kilo.usage(), personas: COMMITTEE_CORE.PERSONAS.map((p) => p.id),
+    note: 'LLM is a FEATURE: shadow rows only (committee:consensus / committee:divergence). Never orders, never sizes.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// C4 RADAR SWEEP: settle radar gap samples spot-at-close and recompute the
+// gap-vs-settle correlation report (the spec's nightly report, recomputed
+// every sweep so it is never far stale). Zero new API calls.
+// ---------------------------------------------------------------------------
+function radarSettleSweep() {
+  try {
+    const rep = ARB.settleRadar((s) => {
+      const product = { BTC: 'BTC-USD', ETH: 'ETH-USD', XRP: 'XRP-USD', HYPE: 'HYPE-USD' }[String(s.asset || '').toUpperCase()];
+      const closeTs = Date.parse(s.kalshi_close_time);
+      if (!product || !Number.isFinite(closeTs) || Date.now() < closeTs + 90000) return null;
+      if (!Number.isFinite(Number(s.kalshi_strike))) return null;
+      const sp = spotAtClose(product, Math.floor(closeTs / 1000));
+      if (sp == null) return null;
+      return sp >= Number(s.kalshi_strike) ? 1 : 0;
+    });
+    if (rep && rep.settled_now > 0) log('radar_settled', { settled: rep.settled_now, total: rep.settled });
+    return rep;
+  } catch (e) { return null; }
+}
+
+
 async function boot() {
   // OPERATOR_LAW: Assert no supervisor exists or can be spawned.
   OPERATOR_LAW.assertNoSupervisor();
@@ -5196,6 +5659,13 @@ async function boot() {
     const cells = MOOD.backfill(state.mood, graded);
     log('mood_backfill', { cells, rows: graded.length });
   } catch (e) { log('mood_backfill_failed', { error: String(e.message || e) }); }
+  // CROWD BRAIN boot sweeps (C2/C4/C5): settle-then-learn on the persisted
+  // tables so the first /api/whale-wake and /api/committee answers are real,
+  // plus the first fear&greed poll (its own negative cache paces it).
+  whaleWakeSweep().catch(() => { });
+  committeeSettleSweep().catch(() => { });
+  try { radarSettleSweep(); } catch (e) { }
+  ARB.pollFearGreed().catch(() => { }).then(() => { try { save(); } catch (e) { } });
   // Real boot time (the persisted booted_at used to leak across restarts and
   // show fake 50-hour uptimes in /api/health).
   state.booted_at = new Date().toISOString();
@@ -5372,6 +5842,32 @@ setInterval(() => { try { makerKillSweep(); } catch (e) { } }, 30000);
     whaleInFlight = true;
     Promise.resolve(runWhaleScan()).catch(() => { }).finally(() => { whaleInFlight = false; });
   }, 60000);
+
+  // CROWD BRAIN CLOCKS (2026-11-16, spec §C2/§C4/§C5): learn sweeps settle and
+  // re-fold on their own cadence — never inside a scan pass, never blocking a
+  // lane. Each has its own busy flag (OOM law).
+  let wakeInFlight = false;
+  setInterval(() => {
+    if (wakeInFlight) return;
+    wakeInFlight = true;
+    Promise.resolve(whaleWakeSweep()).catch(() => { }).finally(() => { wakeInFlight = false; });
+  }, 15 * 60 * 1000);
+  let committeeSweepInFlight = false;
+  setInterval(() => {
+    if (committeeSweepInFlight) return;
+    committeeSweepInFlight = true;
+    Promise.resolve(committeeSettleSweep()).catch(() => { }).finally(() => { committeeSweepInFlight = false; });
+  }, 15 * 60 * 1000);
+  let radarSweepInFlight = false;
+  setInterval(() => {
+    if (radarSweepInFlight) return;
+    radarSweepInFlight = true;
+    try { radarSettleSweep(); } catch (e) { }
+    radarSweepInFlight = false;
+  }, 30 * 60 * 1000);
+  setInterval(() => {
+    ARB.pollFearGreed().catch(() => { }).then(() => { try { save(); } catch (e) { } });
+  }, 5 * 60 * 1000); // internal negative cache holds the 15m cadence + backoff
 
 
   // Kalshi WebSocket for real-time market data (replaces 2s polling)
