@@ -59,3 +59,4 @@ _role_*.json
 commit_msg.txt
 autopush*.ps1
 autopush.log
+savant_results.json

@@ -851,6 +851,7 @@ function defaultState() {
       asset: 'XRP', series: 'KXXRP15M', horizon: '15m',
       min_edge: 0.0008, min_confidence: 0.18, entry_cooldown_sec: 30,
       max_price: 0.72, min_price: 0.60, kelly_cap: 0.45, // superseded 2026-11-15: see EVIDENCE FLIP
+      max_concurrent: 4, // C0 2026-11-16 (crowd brain): +1 - XRP cells are the book's best (YES@0.4-0.5 100% n=21, NO@0.5-0.6 86.8% n=190); config.json lane_configs carries the same knob
       preferred_signals: ['vol_rp', 'term_struct', 'black_scholes', 'imbalance'],
       regime_avoid: ['wide_spread', 'arbitrage'],
       description: 'XRP 15-min Up/Down - lower liquidity, wider spreads.',
@@ -949,6 +950,19 @@ function loadState() {
   if (cfg && cfg.runtime) {
     base.runtime = Object.assign(base.runtime, cfg.runtime);
     if (cfg.runtime.all_no) base.runtime.all_no = Object.assign(base.runtime.all_no || {}, cfg.runtime.all_no);
+    // C0 (crowd brain 2026-11-16): version-controlled LANE knobs. Per-lane
+    // shallow merge - a config knob never wipes a lane's other settings, and
+    // the config value always wins over whatever state.json happens to carry
+    // (same doctrine as runtime: the operator's gate survives state accidents).
+    if (cfg.lane_configs && typeof cfg.lane_configs === 'object' && !Array.isArray(cfg.lane_configs)) {
+      base.lane_configs = base.lane_configs || {};
+      for (const ln of Object.keys(cfg.lane_configs)) {
+        const lc = cfg.lane_configs[ln];
+        if (lc && typeof lc === 'object' && !Array.isArray(lc) && ln[0] !== '_') {
+          base.lane_configs[ln] = Object.assign({}, base.lane_configs[ln] || {}, lc);
+        }
+      }
+    }
   }
   base.state_source = source;
   base.safe_mode = (source === 'none');
@@ -1067,6 +1081,10 @@ const ARB = arbMod.create({
 // LANES-registry lanes; their enable flags are NOT ls.running and the
 // operator button law is untouched. Ordered ON by "do 1 through 7").
 if (!state.lottery) state.lottery = { enabled: true, entries: 0 };
+// C3 CROWD-MOOD (crowd brain 2026-11-16): per-(asset,horizon) rolling crowd
+// streak from the settle sweep. Pure feature state in mood.js; never gates a
+// lane on its own.
+if (!state.mood || typeof state.mood !== 'object') state.mood = { rings: {}, updated_at: null };
 if (!state.arb) state.arb = { enabled: true, gaps: [] };
 if (!state.whales) state.whales = { enabled: true, log: [] };
 CALIB.init().catch((e) => { console.error('[calibration] boot failed:', e.message); });
@@ -3362,6 +3380,21 @@ async function handle(req, res) {
     // factual edge miner sees right now, across every prediction-market source.
     return json(res, DETECTIVE.snapshot());
   }
+  if (p === '/api/mood') {
+    // C3 CROWD-MOOD (crowd brain 2026-11-16): rolling per-(asset,horizon)
+    // crowd streak from the settle sweep. Pure feature state — no lane
+    // behavior change; feeds the C1 miner and the C5 committee context tape.
+    return json(res, {
+      k: MOOD.K, ttl_ms: MOOD.TTL_MS, updated_at: (state.mood && state.mood.updated_at) || null,
+      cells: MOOD.snapshot(state.mood),
+      note: 'crowd_streak -3..+3 = last K settled market outcomes (+3 all YES/up); stale=true means no settle inside ttl',
+    });
+  }
+  if (p === '/api/savant') {
+    // C1 WEIRDNESS MINER (crowd brain 2026-11-16): the savant-cell interaction
+    // cube, walk-forward verified. Learn stage ONLY — it never trades.
+    return json(res, SAVANT.snapshot());
+  }
   if (p === '/api/facts') {
     const mm = /[?&]minutes=(\d+)/.exec(req.url || '');
     const rows = await FACTS.recent(mm ? Number(mm[1]) : 10, 300);
@@ -4788,6 +4821,28 @@ function spotAtClose(product, tsSec) {
   const p = Number(best.p);
   return Number.isFinite(p) ? p : null;
 }
+// C3 CROWD-MOOD FEED (crowd brain 2026-11-16): every shadow the fast-settle
+// sweep and the zombie rescue grade also feeds the mood rings (K=5 per
+// (asset,horizon)). The noBook scan sweep and the harvester sweep settle
+// stragglers by ticker only (no row context) — the boot backfill repairs any
+// ring drift at every restart. pnl uses the calibration.settleResult
+// convention (outcome ? 1-entry : -entry, fee-free).
+const MOOD = require('./mood');
+function moodOnSettled(row, resultYes, settledN) {
+  if (!(settledN > 0) || !row || !row.asset || !row.horizon) return;
+  const side = String(row.side || 'NO').toUpperCase();
+  const entry = Number(row.entry_price);
+  const won = (side === 'YES') === (resultYes === true);
+  const pnl = Number.isFinite(entry) ? (won ? 1 - entry : -entry) : 0;
+  try {
+    const cell = MOOD.onSettle(state.mood, {
+      market_id: row.market_id, asset: row.asset, horizon: row.horizon,
+      resultYes: resultYes === true, pnl,
+    });
+    if (cell) save();
+  } catch (e) { /* mood is a feature, never a fault line */ }
+}
+
 function shadowFastSettle() {
   if (!CALIB || typeof CALIB.pendingRows !== 'function') return;
   const rows = CALIB.pendingRows();
@@ -4805,7 +4860,7 @@ function shadowFastSettle() {
       if (sp != null) {
         const resultYes = sp >= Number(row.strike);
         const n = CALIB.settleResult(row.market_id, resultYes, 'spot');
-        if (n > 0) log('shadow_spot_settled', { market_id: row.market_id, settled: n, strike: row.strike, spot_at_close: sp, result: resultYes ? 'yes' : 'no', via: product });
+        if (n > 0) { log('shadow_spot_settled', { market_id: row.market_id, settled: n, strike: row.strike, spot_at_close: sp, result: resultYes ? 'yes' : 'no', via: product }); moodOnSettled(row, resultYes, n); }
         continue;
       }
     }
@@ -4834,6 +4889,7 @@ async function zombieRescue(row, closeTs) {
         const n = CALIB.settleResult(row.market_id, resultYes, 'kalshi');
         if (n > 0) {
           log('shadow_kalshi_settled', { market_id: row.market_id, result: q.result, rescued_after_min: Math.round((Date.now() - closeTs) / 60000) });
+          moodOnSettled(row, resultYes, n);
           settled = true;
         }
       }
@@ -5111,11 +5167,35 @@ const DETECTIVE = require('./detective').create({
   here: HERE,
 });
 
+// C1 WEIRDNESS MINER (crowd brain design spec 2026-11-16, operator-approved):
+// the savant-cell interaction cube (hour x asset x band x side + streak/
+// whale/ladder/dow features), walk-forward verified at the detective's
+// cadence. Learn stage ONLY — it never trades, never sizes, never touches
+// state.lanes. Surface: GET /api/savant + savant_results.json + SAVANT tape.
+const SAVANT = require('./savant').create({
+  dbAll,
+  log: (k, o) => { try { log(k, o); } catch (e) {} },
+  here: HERE,
+  getWhaleLog: () => (state.whales && state.whales.log) || [],
+});
+
 async function boot() {
   // OPERATOR_LAW: Assert no supervisor exists or can be spawned.
   OPERATOR_LAW.assertNoSupervisor();
   OPERATOR_LAW.enforce('boot', { action: 'server_start', mode: 'dry' });
   DETECTIVE.start(); // super-detective: always-on factual edge mining (2026-11-07)
+  SAVANT.start();    // C1 savant miner: walk-forward interaction cube (2026-11-16)
+  // C3 crowd-mood backfill: rebuild the K=5 rings from the graded shadow
+  // ledger so a restart never starts the mood from zero (zero API calls).
+  try {
+    const graded = await dbAll(
+      `SELECT market_id, ts, asset, horizon, side, outcome, pnl, tau_sec
+         FROM calibration WHERE outcome IN (0, 1)
+          AND asset IS NOT NULL AND horizon IS NOT NULL`
+    );
+    const cells = MOOD.backfill(state.mood, graded);
+    log('mood_backfill', { cells, rows: graded.length });
+  } catch (e) { log('mood_backfill_failed', { error: String(e.message || e) }); }
   // Real boot time (the persisted booted_at used to leak across restarts and
   // show fake 50-hour uptimes in /api/health).
   state.booted_at = new Date().toISOString();

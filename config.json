@@ -32,16 +32,16 @@
       "allow_yes": true
     },
     "certainty": {
-      "_comment": "HIGH WIN RATE LANE (relaxed for lab testing).",
+      "_comment": "HIGH WIN RATE LANE (relaxed for lab testing). C0 2026-11-16: min_z 3->2.5 and max_concurrent 10->12 - settled 95.45% wr (21/22, calib gap 1.5c) deserves more sample rate; feed-age gate 2000ms kept.",
       "enabled": true,
       "min_prob": 0.65,
       "max_price": 0.99,
       "min_margin": 0.005,
       "min_tau_sec": 10,
       "max_tau_sec": 180,
-      "min_z": 3,
+      "min_z": 2.5,
       "max_qty": 2,
-      "max_concurrent": 10,
+      "max_concurrent": 12,
       "cooldown_ms": 30000,
       "vol_multiplier": 1.2,
       "basis_pct": 0.0001,
@@ -52,20 +52,34 @@
       "max_feed_age_ms": 2000
     },
     "trading_hours": {
-      "_comment": "2026-11-15 win-rate reckoning: +8,9 blocked — all_no settled h8-h9 hole reconfirmed after re-arm (h9 0% wr -$15.25 n=20, h8 33% -$4.87 n=21; the 11-11 finding, now with fresh settles). 21/23 stay toxic. Good hours untouched.",
+      "_comment": "C0 refresh 2026-11-16 (crowd brain, operator-approved spec): shadow scoreboard n=1842 graded. good_utc drops 15Z (-1.3c/ct n=190) and admits 22Z/0Z/5Z/4Z (+14.0/+13.9/+11.1/+9.7c/ct, n>=80 each). blocked_utc adds 17Z (-9.6c/ct n=238, the worst hour; spec evidence '17Z/9Z/23Z bleed'). 21Z stays blocked by the trading-hours law even though the detective's own_db shows +0.24/ct there - the blocking law wins (2026-11-14 precedent).",
       "blocked_utc": [
         8,
         9,
+        17,
         21,
         23
       ],
       "good_utc": [
+        0,
+        4,
+        5,
         13,
-        15,
         16,
-        20
+        20,
+        22
       ]
     },
-    "taker_min_edge": 0.04
+    "taker_min_edge": 0.04,
+    "lottery": {
+      "_comment": "C0 pricing audit 2026-11-16: n=72 graded, 94.4% wr, pnl -$1.92, avg entry 0.95 - the band overpays (need >96% wr at 0.95 to clear fees). Sigma floor was ALREADY >=5 (lotteryCfg clamps min_z at 5), so the spec's tighten-or-park decision falls to: PARK. Operator revives with one config edit or POST /api/lottery/toggle.",
+      "enabled": false
+    }
+  },
+  "lane_configs": {
+    "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",
+    "xrp_updown": {
+      "max_concurrent": 4
+    }
   }
 }

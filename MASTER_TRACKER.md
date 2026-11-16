@@ -734,6 +734,57 @@ precedence trap: config.json is inert for this law; state.runtime is the operati
 good:[13,15,16,20]} (+config.json documentation copy) -> start. Verified post-boot:
 key persists, transmission=ON, safe_mode=no, pid 6176.
 
+---
+
+## 2026-11-16 — CROWD BRAIN PHASE 1 SHIPPED (C0 + C3 + C1)
+
+Spec: `docs/superpowers/specs/2026-11-16-crowd-brain-design.md` (operator-approved
+in chat, commit c20f5d5). Mirror-first; LIVE untouched (spec §6). Boot 177, pid 3556,
+all tests green (`mood.test.js` new + alpha_gate/hold_rule/paper_rebase/rehab).
+
+**C0 — scoreboard-driven config refresh (config.json + loader):**
+- good_utc [13,15,16,20] -> **[0,4,5,13,16,20,22]** (dropped 15Z -1.3c/ct n=190;
+  admitted 22Z +14.0 / 0Z +13.9 / 5Z +11.1 / 4Z +9.7 c/ct, n>=80 each).
+- blocked_utc [8,9,21,23] -> **[8,9,17,21,23]** (17Z = worst hour, -9.6c/ct n=238).
+- Certainty widening (DRY only): min_z 3 -> 2.5, max_concurrent 10 -> 12
+  (settled 95.45% wr deserves sample rate; feed-age gate 2000ms kept).
+- Lottery PARKED via `runtime.lottery.enabled=false`: n=72 graded, 94.4% wr,
+  pnl -$1.92, avg entry 0.95 — the band overpays; sigma floor was already >=5.
+  Operator toggle left ON; `last_skip='disabled in config'`; revive = one
+  config flip or POST /api/lottery/toggle.
+- XRP lane concurrency +1 (default 3 -> 4): config.json gained a versioned
+  `lane_configs` passthrough (per-lane shallow merge at every boot; survives
+  state accidents — same doctrine as runtime). Verified in state post-boot.
+
+**C3 — mood.js (crowd-mood state):** pure module, zero API. K=5 rolling
+market-outcome ring per (asset,horizon) -> `crowd_streak` -3..+3 +
+`dollars_lost_recent` + staleness. Fed by the existing shadow settle sweep;
+boot backfill from the graded calibration ledger (12 cells live immediately).
+Surface: `GET /api/mood`; persisted in `state.mood`.
+
+**C1 — savant.js (weirdness miner, learn stage):** the interaction cube
+(hour x asset x YES-band x side, plus lane and asset-band families) with
+pre-close features only (crowd streak from the same K=5 math, whale_present_5m
+from the whale log, ladder-cluster prior-entry counts, day-of-week).
+Walk-forward: train on days < D, test on day D, last 21 days; READY requires
+n_test>=30, wr>=65%, fee-adj edge>=3c, pnl positive EX-BEST-TEST-DAY, both
+windows agree, >=3 test days. Max 3 armed (labels only), 14d rolling expiry.
+NEVER trades. Regression sentinels always reported: XRP YES@0.4-0.5 (today:
+n_test=257, 63.0% wr, +16.7c/ct — the 100%/n=21 legend cooled as it grew) and
+the 17Z bleed (-14.7c/ct n=83). Surface: `GET /api/savant` +
+`savant_results.json` (gitignored like the detective's) + `savant_pass` tape.
+
+**Zero READY cells on day one is correct:** the book's whole history (~14d)
+fits inside the 21d test window, so no cell has a train window to agree with
+it yet; the near-miss list (12 cells, all blocked by train-n/ex-best-day)
+is the honest state. Cells graduate as history crosses the window edge.
+
+WATCH NEXT: savant near-misses evolving as train windows populate; mood
+streaks on first settle sweeps; the C0 hour-mix shift on tomorrow's
+scoreboard; certainty sample rate at min_z 2.5. Phase 2 (C2 whale-wake learn
++ C4 radar) per spec build order. Push is the operator's ritual (git manual).
+
+
 
 
 
