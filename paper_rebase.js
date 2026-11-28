@@ -15,18 +15,18 @@ const LEGACY_REAL_CASH_PAPER_SEED = 303;
 function rebaseBooks(state, opts) {
   if (!state || typeof state !== 'object') return { rebased: [], skipped: 'no state' };
   if (state.paper_seed_rebase_v1) return { rebased: [], skipped: 'already applied' };
-  const allNoStart = Number.isFinite(opts && opts.allNoPaperStart) ? opts.allNoPaperStart : 250;
+  const scannerStart = Number.isFinite(opts && opts.scannerPaperStart) ? opts.scannerPaperStart : 250;
   const dryStart = Number.isFinite(opts && opts.dryPaperStart) ? opts.dryPaperStart : 10000;
   const rebased = [];
 
-  for (const modeKey of Object.keys(state.all_no || {})) {
-    const bk = state.all_no[modeKey];
+  for (const modeKey of Object.keys(state.scanner_book || {})) {
+    const bk = state.scanner_book[modeKey];
     if (!bk || typeof bk !== 'object') continue;
     if (bk.starting_balance !== LEGACY_REAL_CASH_PAPER_SEED) continue;
-    const delta = allNoStart - LEGACY_REAL_CASH_PAPER_SEED;
+    const delta = scannerStart - LEGACY_REAL_CASH_PAPER_SEED;
     if (Number.isFinite(bk.balance)) bk.balance = Number((bk.balance + delta).toFixed(4));
-    bk.starting_balance = allNoStart;
-    rebased.push({ book: 'all_no.' + modeKey, from: LEGACY_REAL_CASH_PAPER_SEED, to: allNoStart, delta });
+    bk.starting_balance = scannerStart;
+    rebased.push({ book: 'scanner_book.' + modeKey, from: LEGACY_REAL_CASH_PAPER_SEED, to: scannerStart, delta });
   }
 
   if (state.dry && state.dry.starting_balance === LEGACY_REAL_CASH_PAPER_SEED) {

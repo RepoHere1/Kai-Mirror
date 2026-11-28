@@ -79,7 +79,7 @@ The full story, law, and runbook are in `TRANSFORMATION.md`. Trust it.
 - **Mirror dry certainty ledger**: 8 settled trades, 50% winrate, +$0.73 net. All
   NO-side. Pattern worth knowing: 3 of 4 losses were HYPE cheap-NO (0.21/0.086
   entries); BTC/ETH/XRP NOs at moderate prices won. n=8 << the ≥15 graduation bar.
-- **Dry book (all_no)**: $358.69 from $303 start, 2014 lifetime entries, honest fill
+- **Dry book (retired all_no, archived)**: $358.69 from $303 start, 2014 lifetime entries, honest fill
   simulator (53% fill rate, 91% of misses adverse — no fantasy fills).
 - **Kalshi REST was DOWN ALL DAY Nov 7** (balance reads time out at 20s; series/market
   reads return nothing — the settlement sweep's scan tally is empty). Everything

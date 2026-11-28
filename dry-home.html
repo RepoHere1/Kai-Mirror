@@ -81,17 +81,6 @@ h1 span{color:var(--dim);font-weight:400}
    - the same green the flag carries - not the shared red. */
 .modebtn.dry.on{background:rgba(46,230,168,.20);color:var(--up);box-shadow:inset 0 -2px 0 var(--up)}
 .modebtn:disabled{opacity:.5;cursor:not-allowed}
-/* ALL NO is a link, not a button, so it needs to inherit the SAME box: same
-   padding, weight, tracking and radius-matched ends, or it reads as a stray
-   link that happens to be parked next to the mode switch. */
-a.modebtn{display:inline-flex;align-items:center;text-decoration:none;line-height:normal}
-.modebtn.allno{color:var(--blue);font-weight:800}
-.modebtn.allno:hover{background:rgba(56,132,255,.14)}
-/* NO LANES toggle - black by default, turns YELLOW when ON. Same box as the
-   mode buttons so it reads as part of the control group. */
-.modebtn.nolanes{color:var(--fg)}
-.modebtn.nolanes.on{background:rgba(255,215,0,.22);color:#FFD700;box-shadow:inset 0 -2px 0 #FFD700}
-.modebtn.nolanes:hover{background:rgba(255,255,255,.07)}
 
 /* ---------- Mode is a whole-page state, not a badge you have to find ----------
    DRY and DRY now share the same clean green palette (DRY was the visually
@@ -382,12 +371,6 @@ button.loading.yellow::after {
   background: var(--blue);
   opacity: 0.9;
 }
-#noHeatmap table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11px;
-  margin-top: 8px;
-}
 body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge{color:#e9e9e9}a{color:#7db2ff}input,select,textarea{color:#e9e9e9;background:#1c1c1c}
 </style>
 </head>
@@ -418,11 +401,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
       <span class="dot"></span>
       <span id="modeFlagText">DRY MODE</span>
     </div>
-    <!-- DRY switch. ALL NO MARKETS sits in the SAME control group with the
-         SAME styling: it is the second book of the two on Kai-Mirror, it opens
-         its own page, and it must not read as a stray link parked outside the
-         control it belongs with. There is no DRY button: Kai-Mirror is the
-         DRY-only server. -->
+    <!-- DRY switch. Kai-Mirror is the DRY-only server: no LIVE button here. -->
     <div class="modeswitch">
       <a id="modeDry" class="modebtn dry on" href="/dry">DRY</a>
     </div>
@@ -478,6 +457,33 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
     <div class="k">Strategies dry</div>
     <div class="v" id="tRunning">9</div>
     <div class="s">of 9 available</div>
+  </div>
+</div>
+
+<!-- ============ authoritative live ledger ============ -->
+<!-- The ONLY source for the settled tallies. The server pushes this payload
+     over SSE (event: ledger) on every close and on boot; the page never
+     recounts a snapshot array. execution says SIMULATED because DRY fills are
+     paper - real quotes, real settlements, fake money. -->
+<div class="panel" id="ledgerPanel" style="margin-bottom:12px">
+  <div class="ph">
+    <h2>Live settlement ledger</h2>
+    <span class="note"><span class="pill ok" id="ledgerPill">DRY &middot; SIMULATED</span>
+      &middot; server-authoritative union of the DRY lanes and the scanner book
+      &middot; pushed on every close</span>
+  </div>
+  <div class="pb">
+    <div class="cstats" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin:0 0 10px">
+      <div><b id="ledTrades">&hellip;</b><span>settled trades</span></div>
+      <div><b id="ledWinRate">&hellip;</b><span>win rate</span></div>
+      <div><b id="ledPnl">&hellip;</b><span>realized P&amp;L</span></div>
+      <div><b id="ledCents">&hellip;</b><span>&cent;/contract</span></div>
+      <div><b id="ledCash">&hellip;</b><span>cash</span></div>
+      <div><b id="ledOpen">&hellip;</b><span>open</span></div>
+      <div><b id="ledToday">&hellip;</b><span>today P&amp;L</span></div>
+      <div><b id="ledSeq">&hellip;</b><span>stream seq</span></div>
+    </div>
+    <div class="mono" style="font-size:11.5px;color:var(--faint)" id="ledgerBooks">waiting for the server ledger&hellip;</div>
   </div>
 </div>
 
@@ -726,30 +732,6 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-xrp_1h_updown" onclick="toggleStrategy('xrp_1h_updown')">Stop</button>
              <button onclick="showAnalysis('xrp_1h_updown')">ANALYSIS OF</button>
-           </span>
-         </div>
-      </div>
-      <div class="card hot" id="card-all_no_markets" onclick="openStrategy('all_no_markets')">
-        <div class="ctop">
-          <div>
-            <div class="clabel">all_no_markets</div>
-            <div class="mono cname">all_no_markets</div>
-          </div>
-          <span class="pill ok" id="pill-all_no_markets"><span class="dot pulse"></span>running</span>
-        </div>
-        <div class="cproof mono" id="hb-all_no_markets">proof: cycle 19.9s ago</div>
-        <div class="cchart"><canvas id="spark-all_no_markets" height="104"></canvas></div>
-        <div class="cstats">
-          <div><b id="c-all_no_markets-trades">0</b><span>trades</span></div>
-          <div><b id="c-all_no_markets-pnl" class="flat">$0.00</b><span>realized</span></div>
-          <div><b id="c-all_no_markets-win">0.0%</b><span>win rate</span></div>
-          <div><b id="c-all_no_markets-open">0</b><span>open</span></div>
-        </div>
-         <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-all_no_markets-dep">$0.00</span></span>
-           <span class="bar" onclick="event.stopPropagation()">
-             <button id="btn-all_no_markets" onclick="toggleStrategy('all_no_markets')">Stop</button>
-             <button onclick="showAnalysis('all_no_markets')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
@@ -1730,6 +1712,11 @@ es.onmessage = e => {
 // Kalshi numbers move, so the page refetches exactly when there is
 // something new. The interval below is fallback only.
 es.addEventListener('snapshot', () => { refresh(); });
+// The ledger is the truth: the server emits it on every close, so the tallies
+// move the instant a settlement is booked - no snapshot poll, no recompute.
+es.addEventListener('ledger', e => {
+  try { paintLedger(JSON.parse(e.data)); } catch (_) { }
+});
   let _sr = 0;
   function streamRefresh() { const now = Date.now(); if (now - _sr < 2000) return; _sr = now; safeRun(refreshFeeds, 'sse-feed'); if (typeof refresh === 'function') try { refresh(); } catch (e) { } }
 ['strategy', 'alert', 'config'].forEach(n =>
@@ -1829,8 +1816,53 @@ async function loadRecentTrades(page) {
   }
 }
 
+// AUTHORITATIVE LEDGER PAINTER (2026-11-26): every value here comes from the
+// server's ledgerStats() payload - SSE on each close, /api/live on boot. No
+// client-side recount, no snapshot array, no "which book is this?" guess.
+let LEDGER = null;
+function paintLedger(led) {
+  if (!led) return;
+  LEDGER = led;
+  const put = (id, v, cls) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = v;
+    if (cls !== undefined) el.className = cls;
+  };
+  const today = led.today || {};
+  put('ledTrades', led.trades == null ? '-' : led.trades);
+  put('ledWinRate', (led.win_rate || 0) + '%');
+  put('ledPnl', money(led.pnl), sgn(led.pnl));
+  put('ledCents', (Number(led.cents_per_contract || 0) >= 0 ? '+' : '') + Number(led.cents_per_contract || 0).toFixed(2) + 'c');
+  put('ledCash', money(led.cash));
+  put('ledOpen', led.open_positions == null ? '-' : led.open_positions);
+  put('ledToday', money(today.pnl), sgn(today.pnl));
+  put('ledSeq', '#' + (led.seq || 0));
+  const b = led.books || {}, lane = b.lanes || {}, scan = b.scanner || {};
+  put('ledgerBooks',
+    'lanes ' + (lane.trades || 0) + ' closed / ' + money(lane.pnl) + ' / cash ' + money(lane.cash) +
+    '  \u00b7  scanner ' + (scan.trades || 0) + ' closed / ' + money(scan.pnl) + ' / cash ' + money(scan.cash) +
+    '  \u00b7  started ' + money(led.starting_balance) +
+    '  \u00b7  ' + (led.execution || 'SIMULATED'));
+  // Headline tiles are the ledger, never a snapshot recount.
+  put('tBalance', money(led.cash));
+  put('tLivePos', led.open_positions == null ? '-' : led.open_positions);
+  put('tExposure', money(led.exposure));
+  put('tKalshiPnl', money(led.pnl), 'v ' + sgn(led.pnl));
+  put('tKalshiPnlNote', led.wins + 'W / ' + led.losses + 'L \u00b7 ' +
+    Number(led.cents_per_contract || 0).toFixed(2) + 'c/contract \u00b7 DRY SIMULATED');
+  put('acctEquity', money(led.equity));
+  put('acctToday', money(today.pnl), sgn(today.pnl));
+  put('acctWin', (today.win_rate || 0) + '%');
+  put('acctOpen', led.open_positions == null ? '-' : led.open_positions);
+  put('acctFoot', 'cash ' + money(led.cash) + ' \u00b7 ' + (today.trades || 0) + ' trades today \u00b7 DRY SIMULATED');
+  const pill = $('ledgerPill');
+  if (pill) pill.textContent = 'DRY \u00b7 SIMULATED';
+}
+
 function paint(s) {
   if (!s) return;
+  if (s.ledger) paintLedger(s.ledger);
   loadRecentTrades(recentTradesPage);
   const k = s.kalshi || {};
 
@@ -1905,7 +1937,7 @@ function paint(s) {
   const fWin = $('fWinRate');
   if (fWin) fWin.textContent = (dry.win_rate || 0) + '%';
 
-  if (s.mode && s.mode.mode === 'dry') {
+  if (s.mode && s.mode.mode === 'dry' && !s.ledger) {
     set('tBalance', s.balance == null ? '-' : money(s.balance));
     // Freshness truth under the balance: a number with no age is how a dead
     // $0.29 reads as the dry truth forever. Over 3 minutes old means the
@@ -1981,10 +2013,6 @@ function paint(s) {
         }).join('')
       : '<tr><td colspan="5" class="empty">No closed trades yet</td></tr>';
   }
-  set('tWinRate', (t.win_rate || 0) + '%');
-  set('tWinRateNote', (t.wins || 0) + 'W / ' + (t.losses || 0) + 'L');
-  set('tWinRateLive', (t.win_rate || 0) + '%');
-  set('tWinRateLiveNote', (t.wins || 0) + 'W / ' + (t.losses || 0) + 'L');
   set('dRet', (d.dry && d.dry.win_rate ? d.dry.win_rate : 0) + '%');
   set('tAiSpend', money(d.ai_cost_today));
   set('tRunning', s.running_count || 0);
@@ -2400,54 +2428,6 @@ function authHeaders(extra) {
 }
 
 
-
-// Toggle the NO LANES ON/OFF switch. Persisted to runtime_config so both the
-// DRY/DRY dashboard and the ALL NO MARKETS page see the same state. The button
-// is black by default and turns YELLOW when ON.
-async function toggleNoLanes() {
-  try {
-    // Read current state from the button class
-    const btn = $('noLanesBtn');
-    const currentlyOn = btn.classList.contains('on');
-    const next = !currentlyOn;
-    const r = await fetch('/api/no-lanes', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ enabled: next }),
-    });
-    const d = await r.json().catch(() => ({}));
-    if (d.error) {
-      note('NO LANES toggle failed: ' + d.error);
-      return;
-    }
-    note('NO LANES is now ' + (next ? 'ON' : 'OFF'));
-    paintNoLanes(next);
-    flashBanner('NO LANES ' + (next ? 'ON' : 'OFF'), false);
-  } catch (e) {
-    note('NO LANES toggle failed: ' + e.message);
-  }
-}
-
-// Paint the NO LANES button state. Called after a toggle and after a mode
-// switch reload. The button reads its state from LIVE (which carries
-// no_lanes_enabled from _mode_payload).
-function paintNoLanes(enabled) {
-  const btn = $('noLanesBtn');
-  if (!btn) return;
-  btn.classList.toggle('on', !!enabled);
-  btn.textContent = 'NO LANES ' + (enabled ? 'ON' : 'OFF');
-}
-
-// Re-read the authoritative NO LANES state after any ambiguous toggle attempt.
-async function syncNoLanesFromServer(why) {
-  try {
-    const d = await fetch('/api/no-lanes').then(r => r.json());
-    paintNoLanes(d.no_lanes_enabled === true);
-    if (why) note('NO LANES resynced from server' + (why ? ' - ' + why : ''));
-  } catch (_) {
-    paintNoLanes(LIVE.no_lanes_enabled === true);
-  }
-}
 
 // Re-read the authoritative mode after any ambiguous switch attempt. LIVE is
 // a rendering of the page as it was served; it cannot describe a mode change that
@@ -3203,54 +3183,9 @@ function renderMonitoringPanels(d) {
     html += '</tbody></table></div>';
   }
 
-  // 6. ALL NO Heatmap placeholder
-  html += '<div class="monitor-card">';
-  html += '<h3>ALL NO Heatmap</h3>';
-  html += '<p class="note">Edge vs Tau vs Fair (click to expand)</p>';
-  html += '<button onclick="toggleNoHeatmap()">Show Heatmap</button>';
-  html += '<div id="noHeatmap" style="display:none"></div>';
   html += '</div>';
-
-  html += '</div>';
+  container.innerHTML = html;  html += '</div>';
   container.innerHTML = html;
-}
-
-// Toggle NO heatmap
-async function toggleNoHeatmap() {
-  const div = $('noHeatmap');
-  if (!div) return;
-  if (div.style.display === 'none') {
-    div.style.display = '';
-    try {
-      const r = await fetch('/api/no-lanes/book');
-      const d = await r.json();
-      renderNoHeatmap(d);
-    } catch (e) { div.innerHTML = '<p class="note">Failed to load</p>'; }
-  } else {
-    div.style.display = 'none';
-  }
-}
-
-function renderNoHeatmap(d) {
-  const div = $('noHeatmap');
-  if (!div || !d.open_rows) { div.innerHTML = '<p class="note">No data</p>'; return; }
-
-  // Group by edge buckets
-  const buckets = {};
-  for (const row of d.open_rows) {
-    const edgeBucket = Math.floor((row.edge || 0) * 100) / 100;
-    if (!buckets[edgeBucket]) buckets[edgeBucket] = { count: 0, totalEdge: 0, totalQty: 0 };
-    buckets[edgeBucket].count++;
-    buckets[edgeBucket].totalEdge += row.edge || 0;
-    buckets[edgeBucket].totalQty += row.quantity || 0;
-  }
-
-  let html = '<table><thead><tr><th>Edge</th><th>Positions</th><th>Avg Edge</th><th>Total Qty</th></tr></thead><tbody>';
-  for (const [edge, b] of Object.entries(buckets).sort()) {
-    html += '<tr><td>' + edge + '</td><td class="num">' + b.count + '</td><td class="num">' + (b.totalEdge / b.count).toFixed(4) + '</td><td class="num">' + b.totalQty + '</td></tr>';
-  }
-  html += '</tbody></table>';
-  div.innerHTML = html;
 }
 
 // Run monitoring on load and every 60s
@@ -3297,10 +3232,6 @@ function renderNoHeatmap(d) {
         ).join('');
       }
 
-      // ALL NO Heatmap
-      if (d.all_no_heatmap && $('allNoHeatmapChart')) {
-        drawAllNoHeatmap(d.all_no_heatmap);
-      }
     } catch (e) {
       console.error('loadNewMonitoring failed:', e);
     }
@@ -3330,35 +3261,6 @@ function renderNoHeatmap(d) {
     });
   }
 
-  function drawAllNoHeatmap(data) {
-    const ctx = $('allNoHeatmapChart').getContext('2d');
-    if (window.allNoHeatmapChart) window.allNoHeatmapChart.destroy();
-    // Simple 2D heatmap using scatter with color intensity
-    const maxEdge = Math.max(...data.map(d => d.edge));
-    window.allNoHeatmapChart = new Chart(ctx, {
-      type: 'scatter',
-      data: { datasets: [{
-        label: 'Edge vs Tau',
-        data: data.map(d => ({ x: d.tau / 60, y: d.fair, edge: d.edge })),
-        backgroundColor: data.map(d => 'rgba(255, 165, 0, ' + (0.3 + 0.7 * (d.edge / maxEdge)) + ')'),
-        borderColor: data.map(d => 'rgba(255, 165, 0, ' + (0.5 + 0.5 * (d.edge / maxEdge)) + ')'),
-        pointRadius: 6
-      }]},
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          x: { title: { display: true, text: 'Time to Expiry (min)' } },
-          y: { title: { display: true, text: 'Model Fair' } }
-        },
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: { label: ctx => 'Edge: ' + ctx.raw.edge.toFixed(4) + ', Fair: ' + ctx.raw.y.toFixed(3) + ', Tau: ' + (ctx.raw.x).toFixed(1) + 'min' } }
-        }
-      }
-    });
-  }
-
   // Run new monitoring
   setTimeout(loadNewMonitoring, 2000);
   setInterval(loadNewMonitoring, 60000);
@@ -3371,50 +3273,6 @@ function renderNoHeatmap(d) {
     </div>
     <div class="pb">
       <div id="monitoringContainer"><div class="empty">Loading monitoring...</div></div>
-    </div>
-  </div>
-
-  <!-- ALL NO MARKETS section is now integrated into the main dashboard -->
-  <div class="panel all-no-panel">
-    <div class="ph">
-      <h2>ALL NO MARKETS</h2>
-      <span class="note">NO side only, maker entries, read-only &middot; every row below is a *NO* LANE contract entered with a resting limit order at the side's bid</span>
-      <div class="tools">
-        <input id="noFilter" type="text" placeholder="filter market / strategy" onkeyup="filterRows('noFilter','noBody')">
-        <button onclick="clearFilter('noFilter','noBody')">clear</button>
-      </div>
-    </div>
-    <div class="pb">
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Market</th>
-              <th>Strategy</th>
-              <th>Side</th>
-              <th class="num">Limit entry</th>
-              <th class="num">Qty</th>
-              <th class="num">Cost</th>
-              <th class="num">Model fair</th>
-              <th class="num">Edge</th>
-              <th class="num">Kelly f*</th>
-              <th class="num">Stop</th>
-              <th class="num">Take profit</th>
-              <th class="num">Conf</th>
-              <th>Expiration</th>
-              <th>Status</th>
-              <th>Book</th>
-              <th>Opened (UTC)</th>
-            </tr>
-          </thead>
-          <tbody id="noBody">
-
-            <tr><td colspan="17" class="empty">No open *NO* LANE positions in this book &mdash; the up/down lanes keep their own clips, and this book has not placed one yet.</td></tr>
-
-          </tbody>
-        </table>
-      </div>
     </div>
   </div>
 
@@ -3446,14 +3304,9 @@ function renderNoHeatmap(d) {
     </div>
   </div>
 
-  <div class="panel" style="margin-bottom:12px">
-    <div class="ph"><h2>ALL NO heatmap</h2><span class="note">edge vs tau vs fair 3D surface</span></div>
-    <div class="pb"><canvas id="allNoHeatmapChart"></canvas></div>
-  </div>
-
   <!-- Footer -->
   <footer>
-    <p>Kai-Mirror Trading Dashboard &middot; ALL NO MARKETS are integrated into the main dashboard at the bottom</p>
+    <p>Kai-Mirror Trading Dashboard &middot; DRY-only paper book &middot; simulated fills at real quotes</p>
   </footer>
 </div>
 
@@ -3461,7 +3314,7 @@ function renderNoHeatmap(d) {
 /* ============ MONTHS ROW - twelve collapsible month books ============
    Leftmost is the pumpkin (Thanksgiving month, November), then calendar
    order. Each button expands a panel of traditional trader stats for that
-   month plus a green cumulative P&L curve. Data: the all-no book closed
+   month plus a green cumulative P&L curve. Data: the scanner book closed
    rows merged with /api/recent-trades (lanes), deduped. */
 (function () {
   var MONTHS = [
@@ -3513,7 +3366,7 @@ function renderNoHeatmap(d) {
 
   function loadTrades() {
     if (tradesCache) return Promise.resolve(tradesCache);
-    return Promise.all([fetchJson('/api/no-lanes/book'), fetchJson('/api/recent-trades')]).then(function (res) {
+    return Promise.all([fetchJson('/api/scanner-book'), fetchJson('/api/recent-trades')]).then(function (res) {
       var all = [], seen = {};
       var push = function (t) {
         if (!t || t.exit_timestamp == null || t.pnl == null) return;

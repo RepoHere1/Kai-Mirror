@@ -3,6 +3,13 @@
 **Last Updated:** 2026-10-29
 **Purpose:** Single source of truth for what's built, what's working, and what's next. Use this to resume after any context loss.
 
+> **RETIREMENT NOTE (2026-11-26/27):** The **ALL NO MARKETS** lane, its page
+> (`all-no-markets.html`), its scanner and its `/api/no-lanes/*` endpoints were
+> surgically removed per operator order. Its winning rules were mined into the
+> per-lane band policy and the neutral scanner book (certainty/sniper/lottery).
+> ALL NO mentions below are retained as HISTORICAL RECORD only and no longer
+> describe live code.
+
 ---
 
 ## * REPOSITORY STRUCTURE
@@ -16,7 +23,7 @@ C:\Users\Device\GitReposMine\Kai-Mirror\          # DRY server (port 8787)
 |-- coinbase_ws.js                  # Coinbase WebSocket client (authenticated)
 |-- kilo.js                         # Kilo AI Gateway client
 |-- index.html                      # DRY dashboard
-|-- all-no-markets.html             # ALL NO MARKETS page
+|-- (all-no-markets.html retired 2026-11-26 - see RETIREMENT NOTE)
 |-- kai.ps1                         # DRY control script
 |-- kai.cmd                         # DRY shortcut
 |-- state.json                      # Persisted state (all lanes, books)
@@ -33,7 +40,7 @@ C:\Users\Device\GitReposMine\Kai-LIVE\            # LIVE server (port 8788)
 |-- coinbase_ws.js                  # Coinbase WebSocket client (authenticated)
 |-- kilo.js                         # Kilo AI Gateway client
 |-- live-home.html                  # LIVE dashboard
-|-- all-no-markets.html             # ALL NO MARKETS page
+|-- (all-no-markets.html retired 2026-11-26 - see RETIREMENT NOTE)
 |-- kai-live.ps1                    # LIVE control script
 |-- kai.ps1                         # LIVE shortcut
 |-- state.json                      # Persisted state
@@ -75,7 +82,7 @@ C:\Users\Device\GitReposMine\Kai-LIVE\            # LIVE server (port 8788)
 ```
 Persists to `state.json` - survives server restart.
 
-### **ALL NO MARKETS Engine (Both Servers)**
+### **ALL NO MARKETS Engine (RETIRED 2026-11-26 - historical record)**
 | Function | Purpose |
 |----------|---------|
 | `runAllNoEngine()` | Every 10s: scans `noBook()`, auto-enters top-K by edge (Kelly-sized, maker at bid) |
@@ -260,7 +267,7 @@ cd C:\Users\Device\GitReposMine\Kai-LIVE
 1. **Read this file** - it's the single source of truth
 2. **Check servers:** `curl http://127.0.0.1:8787/api/health` + `:8788/api/health`
 3. **Verify buttons:** Open dashboard, click any "Stop" -> flips to "Start" instantly
-4. **Check ALL NO:** `curl http://127.0.0.1:8787/api/no-lanes/book`
+4. **Check scanner book:** `curl http://127.0.0.1:8787/api/scanner-book`
 5. **Check monitoring:** `curl http://127.0.0.1:8787/api/monitoring`
 
 ---

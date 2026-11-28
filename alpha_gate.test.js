@@ -20,14 +20,14 @@ function mk(over) {
   assert.strictEqual(v.allowed, true);
   assert.strictEqual(v.max_qty, 1);
 
-  // 2) THE AUTOPSY, REPRODUCED: 186 losing all_no trades refute the family,
+  // 2) THE AUTOPSY, REPRODUCED: 186 losing mid-book trades refute the family,
   //    and the pooled verdict blocks a thin NEW lane (no debt reset).
   const losers = [];
-  for (let i = 0; i < 186; i++) losers.push({ strategy: 'all_no_markets', pnl: -0.2, edge_at_entry: 0.10 });
+  for (let i = 0; i < 186; i++) losers.push({ strategy: 'midbook_family', pnl: -0.2, edge_at_entry: 0.10 });
   g = mk({ getTrades: () => losers });
-  assert.strictEqual(g.verdict('all_no_markets').verdict, 'refuted');
-  assert.strictEqual(g.verdict('all_no_markets').allowed, false);
-  assert.strictEqual(g.verdict('all_no_markets').max_qty, 0);
+  assert.strictEqual(g.verdict('midbook_family').verdict, 'refuted');
+  assert.strictEqual(g.verdict('midbook_family').allowed, false);
+  assert.strictEqual(g.verdict('midbook_family').max_qty, 0);
   const thin = g.verdict('brand_new_lane');
   assert.strictEqual(thin.verdict, 'refuted');
   assert.strictEqual(thin.allowed, false);

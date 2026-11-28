@@ -190,7 +190,7 @@ function create(deps) {
       if (!k) return false;
       const row = {
         ts: new Date().toISOString(), market_id: o.ticker,
-        strategy: o.strategy || 'all_no_markets', source: 'shadow', side,
+        strategy: o.strategy || 'scanner', source: 'shadow', side,
         asset, horizon, bucket: k,
         claimed_fair: claimed, entry_price: price, adjusted: g.adjusted,
         sigma_per_sec: o.sigma != null ? o.sigma : null,

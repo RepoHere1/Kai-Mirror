@@ -58,7 +58,7 @@ function Test-PortRefused([int]$Port) {
   } finally { try { $c.Close() } catch { } }
 }
 
-# ONE SNAPSHOT PER PASS. The tape used to poll /api/no-lanes/book,
+# ONE SNAPSHOT PER PASS. The tape used to poll /api/scanner-book,
 # /api/recent-trades and /api/health as three separate requests, so a trade
 # that closed between two of them could show up in one view and not the other:
 # the tape printed a CLOSE with a balance that had already moved on. One
@@ -68,7 +68,7 @@ function Snap {
   if ($s -and $s.book -and $s.book.book) { return $s }
   # Older server without the snapshot endpoint: fall back to the three calls,
   # normalized to the SAME shape so the rest of the tape is identical.
-  $nb = J "http://127.0.0.1:$($Cfg.Port)/api/no-lanes/book"
+  $nb = J "http://127.0.0.1:$($Cfg.Port)/api/scanner-book"
   if (-not $nb) { return $null }
   $rt = J "http://127.0.0.1:$($Cfg.Port)/api/recent-trades?per_page=200"
   $h  = J "http://127.0.0.1:$($Cfg.Port)/api/health"
@@ -173,10 +173,8 @@ while ($true) {
       $key = "$($t.market_id)|$($t.exit_timestamp)|$($t.entry_price)|$($t.pnl)"
       if (-not $knownRT[$key]) {
         $knownRT[$key] = $true
-        if ($t.strategy -ne 'all_no_markets') {
-          $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
-          Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} pnl={5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, $t.pnl, $t.exit_reason)
-        }
+        $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
+        Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} pnl={5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, $t.pnl, $t.exit_reason)
       }
     }
     if ($rt.total_pnl -ne $null) { $lastLanePnl = [double]$rt.total_pnl }
@@ -325,7 +323,7 @@ while ($true) {
       $btAge = ((Get-Date) - (Get-Item -LiteralPath $btLog).LastWriteTime).TotalMinutes
       if ($btAge -lt 10) { HourLine 'DarkCyan' ("BACKTEST RUNNING: {0}" -f (Get-Content -LiteralPath $btLog -Tail 1)) }
     }
-    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5} | lanes {6} on | uptime {7}m | boots {8}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, $lanesOn, [int]($lastUptime/60), $boots)
+    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | scanner `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5} | lanes {6} on | uptime {7}m | boots {8}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, $lanesOn, [int]($lastUptime/60), $boots)
 
     # ---- FLUSH: one status block, once per hour - trades and shadow trades
     # printed above are live, chronological; only these status lines bunch. ----

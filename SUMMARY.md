@@ -1,8 +1,14 @@
 # Python Rewrite Summary: Kai-Mirror Trading Dashboard
 
+> **HISTORICAL (partly superseded).** This document describes an experimental
+> Python/Flask port of the dashboards. The live system is the Node.js server in
+> this repo (`server.js`, port 8787). The **ALL NO MARKETS** page and the
+> `/api/no-lanes/*` routes below were retired 2026-11-26; the neutral scanner
+> book (`/api/scanner-book`, certainty/sniper/lottery) replaced them.
+
 ## Overview
 
-This document summarizes the Python rewrite of the Kai-Mirror trading dashboard, which converts the three complex HTML pages (index.html, dashboard.html, all-no-markets.html) from JavaScript/HTML/CSS to a Python web application.
+This document summarizes the Python rewrite of the Kai-Mirror trading dashboard, which converts the complex HTML pages (index.html, dashboard.html; the all-no-markets.html page was later retired) from JavaScript/HTML/CSS to a Python web application.
 
 ## What Was Accomplished
 
@@ -32,7 +38,7 @@ This document summarizes the Python rewrite of the Kai-Mirror trading dashboard,
   - Real Kalshi account data
   - Trading controls and monitoring
 
-#### ALL NO MARKETS (`/all-no-markets`)
+#### ALL NO MARKETS (`/all-no-markets`) - RETIRED 2026-11-26
 - **Original**: ~21KB NO-side only markets page with complex JavaScript
 - **Python Version**: Complete rewrite with interactive tables and real-time updates
 - **Features Preserved**:
@@ -51,10 +57,11 @@ This document summarizes the Python rewrite of the Kai-Mirror trading dashboard,
 @app.route('/api/logs')    # System logs
 @app.route('/api/dry/cash')  # Update DRY cash
 @app.route('/api/dry/reset')  # Reset DRY book
-@app.route('/api/no-lanes')  # Toggle NO lanes
-@app.route('/api/no-lanes/book')  # ALL NO book data
-@app.route('/api/no-lanes/entry')  # Create NO position
-@app.route('/api/no-lanes/exit')  # Close NO position
+# Retired 2026-11-26 - ALL NO removed (rules mined into per-lane band policy):
+# @app.route('/api/no-lanes')  # Toggle NO lanes
+# @app.route('/api/no-lanes/book')  # ALL NO book data
+# @app.route('/api/no-lanes/entry')  # Create NO position
+# @app.route('/api/no-lanes/exit')  # Close NO position
 ```
 
 #### State Management
@@ -127,10 +134,10 @@ All original functionality has been preserved:
 | **Logs** | `/api/logs` | `/api/logs` |
 | **DRY Cash** | `/api/dry/cash` | `/api/dry/cash` |
 | **DRY Reset** | `/api/dry/reset` | `/api/dry/reset` |
-| **NO Lanes** | `/api/no-lanes` | `/api/no-lanes` |
-| **ALL NO Book** | `/api/no-lanes/book` | `/api/no-lanes/book` |
-| **NO Entry** | `/api/no-lanes/entry` | `/api/no-lanes/entry` |
-| **NO Exit** | `/api/no-lanes/exit` | `/api/no-lanes/exit` |
+| **NO Lanes** (retired 2026-11-26) | `/api/no-lanes` | - |
+| **Neutral scanner book** | `/api/no-lanes/book` | `/api/scanner-book` |
+| **NO Entry** (retired) | `/api/no-lanes/entry` | - |
+| **NO Exit** (retired) | `/api/no-lanes/exit` | - |
 | **WebSocket** | Socket.io | SocketIO |
 | **State** | In-memory | JSON persistence |
 | **Architecture** | Node.js | Flask + SocketIO |

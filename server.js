@@ -44,6 +44,7 @@ const calibrationMod = require('./calibration');
 const harvesterMod = require('./harvester');
 const certainty = require('./certainty');
 const arbMod = require('./arb');
+const polywhaler = require('./polywhaler');
 const quote_stream = require('./quote_stream');
 const dataFacts = require('./data_facts');
 const { KalshiWS } = require('./kalshi_ws');
@@ -688,7 +689,7 @@ const LANES = [
     // These four code-level knobs are read from THIS registry entry only (the
     // persisted state.lane_configs can not carry them; the registry is code).
     trendGate: true,     // block entries when spot drives toward the strike
-                         // over a horizon-scaled window (the proven noBook
+                         // over a horizon-scaled window (the proven scanner
                          // 2026-11-04 "losers were reversals" law, transplanted)
     maxTauSec: 7200,     // never price rungs >2h out - a 20-tick drift model
                          // has no business pricing 5-hour risk
@@ -697,7 +698,9 @@ const LANES = [
                          // mid-rest cannot adversely fill a stale bid; the
                          // re-placed bid must re-pass the trend gate
   },
-  { name: 'all_no_markets', label: 'ALL NO MARKETS', series: null, seriesList: [], spot: null, asset: null, horizon: 'no-side' },
+  // ALL NO MARKETS retired 2026-11-26. Its winning rules were mined into the
+  // per-lane band policy below; the lane, its scanner, its page and its API are
+  // gone. certainty/sniper/lottery keep booking into the neutral scanner book.
   { name: 'certainty', label: 'CERTAINTY (near-expiry, 90%+ win rate)', series: null, seriesList: [], spot: null, asset: null, horizon: 'certainty' },
 ];
 const LANE_BY_NAME = new Map(LANES.map(l => [l.name, l]));
@@ -826,20 +829,24 @@ try {
 let STATE_SOURCE = 'primary';
 let STATE_LOAD_ERROR = null;
 const DRY_PAPER_STARTING_BALANCE = 10000; // Paper trading starting balance
-const ALL_NO_PAPER_STARTING_BALANCE = 250; // Paper all_no book starting balance
+const SCANNER_PAPER_STARTING_BALANCE = 250; // Neutral scanner book (certainty/sniper/lottery)
 // FORBIDDEN SEED (operator order 2026-11-12): the dry books once carried
 // $303 - the REAL Kalshi account's cash snapshot - as their paper start, so
 // the tape printed a growing balance that mirrored real money. Paper books
 // start from the declared constants above, never real cash. See paper_rebase.js.
 function defaultState() {
-  const allNoStart = ALL_NO_PAPER_STARTING_BALANCE;
+  const scannerStart = SCANNER_PAPER_STARTING_BALANCE;
   return {
     mode: 'dry',
-    no_lanes_enabled: true,
-    all_no: {
-      dry: { starting_balance: allNoStart, balance: allNoStart, positions: [], closed_trades: [], total_pnl: 0, entries: 0 },
-      live: { starting_balance: allNoStart, balance: allNoStart, positions: [], closed_trades: [], total_pnl: 0, entries: 0 },
+    // NEUTRAL SCANNER LEDGER (2026-11-26): the surviving non-series strategies
+    // (certainty, sniper, lottery) book here. It is not a lane and has no
+    // scanner of its own; it is the shared paper ledger they settle into.
+    scanner_book: {
+      dry: { starting_balance: scannerStart, balance: scannerStart, positions: [], closed_trades: [], total_pnl: 0, entries: 0 },
+      live: { starting_balance: scannerStart, balance: scannerStart, positions: [], closed_trades: [], total_pnl: 0, entries: 0 },
     },
+    // Retired ALL NO history lives here, read-only and never counted.
+    archive: { all_no: null },
     runtime: { 
     clip: 15,
     min_edge: 0.0003,
@@ -855,18 +862,6 @@ function defaultState() {
     max_hold_sec: 120,
     max_exposure_pct: 0.95,
     maker_only: true,
-    all_no: {
-      max_exposure_pct: 0.5,
-      max_concurrent: 20,
-      min_edge: 0.003,
-      min_confidence: 0.2,
-      min_spread: 0.005,
-      max_spread: 0.3,
-      min_tau_sec: 30,
-      max_tau_sec: 1800,
-      max_hold_pct: 0.9,
-      scan_interval_ms: 5000
-    },
   },
   // Lane-specific configurations - self-aware trading logic per lane
   lane_configs: {
@@ -935,20 +930,6 @@ function defaultState() {
       regime_avoid: ['arbitrage'],
       description: 'HYPE 1-Hour Up/Down - hourly contracts.',
     },
-    all_no_markets: {
-      asset: 'ALL',
-      series: 'ALL',
-      horizon: 'no-side',
-      min_edge: 0.002,
-      min_confidence: 0.15,
-      entry_cooldown_sec: 3,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.6,
-      preferred_signals: ['black_scholes', 'vol_rp', 'term_struct'],
-      regime_avoid: ['wide_spread'],
-      description: 'ALL NO MARKETS - scans ALL Kalshi series for NO-side edge. High min_edge (0.8%), real quotes only. Vol-adjusted stops, 2.5:1 R:R. Maker at bid only.',
-    },
   },
   signal_weights: brain.signalStats(),
   signal_outcomes: [],
@@ -976,9 +957,41 @@ function loadState() {
   }
   if (raw) {
     Object.assign(base, raw);
+    // ALL NO RETIREMENT MIGRATION (2026-11-26). Idempotent: the retired
+    // all_no_markets lane's rows move to a read-only archive; rows shared with
+    // certainty/sniper/lottery stay live in the neutral scanner_book ledger.
+    if (raw.all_no && typeof raw.all_no === 'object') {
+      const scanner = raw.scanner_book || { dry: null, live: null };
+      const archived = [];
+      for (const modeKey of Object.keys(raw.all_no)) {
+        const bk = raw.all_no[modeKey];
+        if (!bk || typeof bk !== 'object') continue;
+        if (!raw.scanner_book) {
+          const keep = [], drop = [];
+          for (const t of (bk.closed_trades || [])) {
+            ((t.strategy || 'all_no_markets') === 'all_no_markets' ? drop : keep).push(t);
+          }
+          const keepPos = (bk.positions || []).filter(p => (p.strategy || 'all_no_markets') !== 'all_no_markets');
+          scanner[modeKey] = Object.assign({}, bk, { closed_trades: keep, positions: keepPos });
+          archived.push(...drop);
+        }
+      }
+      if (!raw.scanner_book) base.scanner_book = scanner;
+      if (archived.length || !(base.archive && base.archive.all_no)) {
+        base.archive = Object.assign({}, base.archive || {}, {
+          all_no: {
+            retired_at: new Date().toISOString(),
+            note: 'ALL NO MARKETS retired 2026-11-26. Historical rows preserved read-only; never counted in live tallies.',
+            closed_trades: archived.length ? archived : ((base.archive && base.archive.all_no && base.archive.all_no.closed_trades) || []),
+          },
+        });
+      }
+      delete base.all_no;
+      delete base.runtime.all_no;
+    }
     base.runtime = Object.assign(base.runtime, raw.runtime || {});
-    if (raw.runtime && raw.runtime.all_no) base.runtime.all_no = Object.assign(base.runtime.all_no || {}, raw.runtime.all_no);
-    for (const k of ['all_no', 'live', 'dry', 'lane_configs', 'lanes', 'clip_state']) {
+    delete base.runtime.all_no;   // retired config; the winning rules live in code now
+    for (const k of ['scanner_book', 'live', 'dry', 'lane_configs', 'lanes', 'clip_state', 'archive']) {
       if (raw[k] && typeof raw[k] === 'object' && !Array.isArray(raw[k])) base[k] = Object.assign({}, base[k] || {}, raw[k]);
     }
   }
@@ -988,7 +1001,7 @@ function loadState() {
   try { cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { cfg = null; }
   if (cfg && cfg.runtime) {
     base.runtime = Object.assign(base.runtime, cfg.runtime);
-    if (cfg.runtime.all_no) base.runtime.all_no = Object.assign(base.runtime.all_no || {}, cfg.runtime.all_no);
+    delete base.runtime.all_no;
     // C0 (crowd brain 2026-11-16): version-controlled LANE knobs. Per-lane
     // shallow merge - a config knob never wipes a lane's other settings, and
     // the config value always wins over whatever state.json happens to carry
@@ -1003,11 +1016,13 @@ function loadState() {
       }
     }
   }
+  // Retired lane config must not survive a state.json merge either.
+  if (base.lane_configs) delete base.lane_configs.all_no_markets;
+  if (base.lanes) delete base.lanes.all_no_markets;
   base.state_source = source;
   base.safe_mode = (source === 'none');
   if (base.safe_mode) {
     base.lanes = {};
-    base.no_lanes_enabled = false;
     base.state_error = String((err && err.message) || err || 'state file unreadable');
   } else {
     base.state_error = null;
@@ -1026,15 +1041,16 @@ try {
     ' BOOT source=' + STATE_SOURCE + ' safe_mode=' + (state.safe_mode ? 'YES' : 'no') +
     ' error=' + (STATE_LOAD_ERROR || 'none') + '\n');
 } catch (e) { }
-// LEDGER RETAG (2026-11-10): legacy all_no closed rows can share an id (two
+// LEDGER RETAG (2026-11-10): legacy scanner closed rows can share an id (two
 // entries booked in the same market in the same millisecond). Give every closed
 // row a unique id (first keeps it, later ones get -dup2/-dup3) so the
 // close-dedupe guard is exact and history keys never collide. Runs before any
 // sweep; idempotent (after the first pass there is nothing left to retag).
 try {
   let retagged = 0;
-  for (const modeKey of Object.keys(state.all_no || {})) {
-    const bk = state.all_no[modeKey];
+  const books = [];
+  for (const modeKey of Object.keys(state.scanner_book || {})) books.push(state.scanner_book[modeKey]);
+  for (const bk of books) {
     if (!bk || !Array.isArray(bk.closed_trades)) continue;
     const seen = new Set();
     for (const t of bk.closed_trades) {
@@ -1066,7 +1082,7 @@ try {
 // audit trail.
 try {
   const seedRebase = paperRebaseMod.rebaseBooks(state, {
-    allNoPaperStart: ALL_NO_PAPER_STARTING_BALANCE,
+    scannerPaperStart: SCANNER_PAPER_STARTING_BALANCE,
     dryPaperStart: DRY_PAPER_STARTING_BALANCE,
   });
   if (seedRebase.rebased.length > 0) {
@@ -1126,6 +1142,14 @@ if (!state.lottery) state.lottery = { enabled: true, entries: 0 };
 if (!state.mood || typeof state.mood !== 'object') state.mood = { rings: {}, updated_at: null };
 if (!state.arb) state.arb = { enabled: true, gaps: [] };
 if (!state.whales) state.whales = { enabled: true, log: [] };
+// C7 POLYWHALER CROSS-VENUE FLOW (2026-11-27): a read-only confirmation/veto
+// input for every lane. The last folded summary is persisted (not the raw
+// 5k-trade payload); a dead feed is fail-open and can never block a trade.
+state.polywhaler = Object.assign({
+  enabled: true, time: '1d', window_min: 60, min_usd: 1000,
+  veto_usd: 25000, min_trades: 5, cache_ms: 300000, scan_interval_ms: 300000,
+  last: null, last_at: null, source: null, error: null, raw_n: 0,
+}, state.polywhaler || {});
 CALIB.init().catch((e) => { console.error('[calibration] boot failed:', e.message); });
 
 // ALPHA GATE (Mirror port 2026-11-07): same measured-verdict engine as LIVE.
@@ -1140,7 +1164,7 @@ CALIB.init().catch((e) => { console.error('[calibration] boot failed:', e.messag
 // record grows, capped at 5 generations.
 if (!state.runtime.rehab) state.runtime.rehab = {};
 const REHAB = require('./rehab').create({
-  getTrades: () => [].concat(state.dry.closed || [], ((state.all_no[state.mode] || {}).closed_trades) || []),
+  getTrades: () => [].concat(state.dry.closed || [], ((state.scanner_book[state.mode] || {}).closed_trades) || []),
   getRecords: () => state.runtime.rehab,
   log: (k, o) => { try { log(k, o); } catch (e) {} },
 });
@@ -1613,6 +1637,47 @@ async function quoteForTickerRest(ticker) {
 // can never fit the $0.50 data-buy cap, so the lane was structurally dead at
 // the booking site. $1.05 = one contract at up to $0.99 + the cent-rounded fee.
 const CERTAINTY_ORDER_CAP_DOLLARS = 1.05;
+// CERTAINTY SIZING, PERCENT OF BANKROLL (operator order 2026-11-27): the
+// strongest lane in the book (85% wr on n=200, +6.26c/contract) was rationed
+// to one contract per order by a fixed $1.05 cap. A fixed dollar amount is the
+// wrong unit - it shrinks as the book shrinks and never compounds. The lane
+// now sizes as a fraction of the shared DRY bankroll:
+//   2.5% per order  ($7.63 at a $305 book; 7 contracts at $0.99, 11 at $0.65)
+//   5.0% hard per-order ceiling (a single near-certain print can never
+//        concentrate more than 1/20th of the book)
+//   30% lane budget across all open certainty+sniper rows
+// Fractional Kelly check at 0.85 true win / 0.90 price: f* = 0.05/0.10 = 0.50;
+// 2.5% is 1/20th Kelly, deliberately conservative because the 85% is a sample
+// estimate and the tail (a $0.99 contract that loses) is brutal.
+const CERTAINTY_ORDER_PCT = 0.025;
+const CERTAINTY_ORDER_MIN = 1.05;
+const CERTAINTY_ORDER_MAX_PCT = 0.05;
+const CERTAINTY_LANE_BUDGET_PCT = 0.30;
+function scannerDeployed() {
+  const b = scannerBook();
+  return (b && Array.isArray(b.positions) ? b.positions : []).reduce((a, p) => a + (Number(p.cost) || 0), 0);
+}
+function combinedCash() { return Number((dryCash() + scannerCash()).toFixed(4)); }
+function dryBankrollEquity() {
+  let mtm = 0;
+  for (const p of state.dry.positions) mtm += (p.mark != null ? Number(p.qty) * Number(p.mark) : Number(p.cost) || 0);
+  for (const p of ((scannerBook() && scannerBook().positions) || [])) mtm += (p.mark != null ? Number(p.qty) * Number(p.mark) : Number(p.cost) || 0);
+  return Number((combinedCash() + mtm).toFixed(4));
+}
+function certaintyOrderCap() {
+  const rt = (state.runtime && state.runtime.certainty) || {};
+  const eq = dryBankrollEquity();
+  const pct = Number.isFinite(Number(rt.order_pct)) ? Number(rt.order_pct) : CERTAINTY_ORDER_PCT;
+  const maxPct = Number.isFinite(Number(rt.max_order_pct)) ? Number(rt.max_order_pct) : CERTAINTY_ORDER_MAX_PCT;
+  const cap = Math.min(eq * maxPct, Math.max(CERTAINTY_ORDER_MIN, eq * pct));
+  return Number(Math.max(0.01, cap).toFixed(2));
+}
+function certaintyLaneBudget() {
+  const rt = (state.runtime && state.runtime.certainty) || {};
+  const eq = dryBankrollEquity();
+  const pct = Number.isFinite(Number(rt.lane_budget_pct)) ? Number(rt.lane_budget_pct) : CERTAINTY_LANE_BUDGET_PCT;
+  return Number(Math.max(certaintyOrderCap(), eq * pct).toFixed(2));
+}
 
 function clipState() { return state.clip_state || (state.clip_state = { base: 3, max: 25, ratchet_until: 0 }); }
 function effectiveClip() {
@@ -1701,25 +1766,122 @@ function curveFromClosed(list) {
   const pnl = labels.map(d => { run += byDay.get(d); return Number(run.toFixed(2)); });
   return { labels, pnl };
 }
+
+// ---------------------------------------------------------------------------
+// AUTHORITATIVE LIVE LEDGER (2026-11-26)
+// ---------------------------------------------------------------------------
+// The top tallies used to be recomputed in the browser from whichever snapshot
+// array happened to be in the payload. That is how the page could show 50.7%
+// over 655 rows while the scanner book held 833 settled rows at 58%. There is
+// now ONE server-side ledger: every settled row from the DRY book plus the
+// neutral scanner book, with the retired ALL NO archive excluded. It is pushed
+// over SSE on every close (event: ledger) and mirrored in /api/live, so the
+// tiles are a server fact, never a client guess. `execution` is explicit: these
+// are SIMULATED DRY fills at real quotes, settled by real Kalshi results.
+function scannerBook() { return state.scanner_book && state.scanner_book[state.mode]; }
+function scannerClosed() {
+  const b = scannerBook();
+  return (b && Array.isArray(b.closed_trades)) ? b.closed_trades : [];
+}
+function scannerRealized() {
+  return scannerClosed().reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+}
+function scannerCash() {
+  const b = scannerBook();
+  if (!b) return 0;
+  const start = Number(b.starting_balance) || 0;
+  const dep = (b.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0);
+  return Number((start + scannerRealized() - dep).toFixed(4));
+}
+function ledgerClosed() {
+  const rows = [].concat(state.dry.closed || [], scannerClosed());
+  return rows.sort((a, b) => String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+}
+let LEDGER_SEQ = 0;
+let LEDGER_VERSION = '';
+function ledgerStats() {
+  const rows = ledgerClosed();
+  const wins = rows.filter(t => Number(t.pnl) > 0).length;
+  const pnl = rows.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+  const fees = rows.reduce((a, t) => a + Number(t.fee_paid != null ? t.fee_paid : (t.fees != null ? t.fees : 0)), 0);
+  const day = new Date().toISOString().slice(0, 10);
+  const today = rows.filter(t => String(t.exit_timestamp || '').slice(0, 10) === day);
+  const tw = today.filter(t => Number(t.pnl) > 0).length;
+  const last = rows.length ? rows[rows.length - 1] : null;
+  const dry = state.dry || {};
+  const sb = scannerBook() || {};
+  const dryOpen = (dry.positions || []).length;
+  const sbOpen = (sb.positions || []).length;
+  return {
+    seq: LEDGER_SEQ,
+    at: new Date().toISOString(),
+    execution: 'SIMULATED - DRY paper fills at real quotes; settlements from real Kalshi results',
+    source: 'server-authoritative union ledger (DRY + scanner; ALL NO archive excluded)',
+    trades: rows.length, wins, losses: rows.length - wins,
+    win_rate: rows.length ? Number((100 * wins / rows.length).toFixed(1)) : 0,
+    pnl: Number(pnl.toFixed(2)),
+    cents_per_contract: rows.length ? Number((100 * pnl / rows.length).toFixed(2)) : 0,
+    fees: Number(fees.toFixed(2)),
+    today: {
+      trades: today.length, wins: tw,
+      pnl: Number(today.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
+      win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : 0,
+    },
+    books: {
+      lanes: { trades: (dry.closed || []).length, pnl: Number(dryRealized().toFixed(2)), cash: Number(dryCash().toFixed(2)), starting: Number(dry.starting_balance || 0), open: dryOpen },
+      scanner: { trades: scannerClosed().length, pnl: Number(scannerRealized().toFixed(2)), cash: Number(scannerCash().toFixed(2)), starting: Number(sb.starting_balance || 0), open: sbOpen },
+    },
+    cash: Number((dryCash() + scannerCash()).toFixed(2)),
+    equity: Number((dryEquity() + scannerCash()).toFixed(2)),
+    exposure: Number((deployed() + (sb.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0)).toFixed(2)),
+    starting_balance: Number((Number(dry.starting_balance || 0) + Number(sb.starting_balance || 0)).toFixed(2)),
+    open_positions: dryOpen + sbOpen,
+    last_trade: last ? {
+      id: last.id || null, market_id: last.market_id || null, strategy: last.strategy || null,
+      side: last.side || null, pnl: Number(last.pnl) || 0, at: last.exit_timestamp || null,
+    } : null,
+    version: rows.length + ':' + ((last && (last.id || last.exit_timestamp)) || 'none') + ':' + Number(pnl.toFixed(2)) + ':' + (dryOpen + sbOpen),
+  };
+}
+function broadcastLedger(force) {
+  try {
+    const st = ledgerStats();
+    if (!force && st.version === LEDGER_VERSION) return;
+    LEDGER_VERSION = st.version;
+    st.seq = ++LEDGER_SEQ;
+    broadcast('ledger', JSON.stringify(st));
+  } catch (e) { /* SSE must never break a booking path */ }
+}
+
 function dryAccountPayload() {
-  const closed = state.dry.closed;
+  const closed = ledgerClosed();
   const wins = closed.filter(t => t.pnl > 0).length;
+  const dry = state.dry || {};
+  const sb = scannerBook() || {};
+  const sbCost = (sb.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0);
+  const combinedStart = Number(dry.starting_balance || 0) + Number(sb.starting_balance || 0);
+  const combinedCash = dryCash() + scannerCash();
   return {
     book: 'dry',
     label: 'DRY account - paper money',
-    starting_balance: state.dry.starting_balance,
-    baseline: state.dry.baseline,
-    cash: dryCash(),
-    equity: dryEquity(),
-    realized: Number(dryRealized().toFixed(2)),
-    total_pnl: Number((dryEquity() - state.dry.starting_balance).toFixed(2)),
-    exposure: Number(deployed().toFixed(2)),
-    open_positions: state.dry.positions.length,
+    starting_balance: Number(combinedStart.toFixed(2)),
+    baseline: dry.baseline,
+    cash: Number(combinedCash.toFixed(2)),
+    equity: Number((dryEquity() + scannerCash()).toFixed(4)),
+    realized: Number((dryRealized() + scannerRealized()).toFixed(2)),
+    total_pnl: Number((dryEquity() + scannerCash() - combinedStart).toFixed(2)),
+    exposure: Number((deployed() + sbCost).toFixed(2)),
+    open_positions: (dry.positions || []).length + (sb.positions || []).length,
     closed_trades: closed.length,
     wins, losses: closed.length - wins,
     win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
     today: todayStats(closed),
     curve: curveFromClosed(closed),
+    books: {
+      lanes: { cash: Number(dryCash().toFixed(2)), realized: Number(dryRealized().toFixed(2)), starting: Number(dry.starting_balance || 0), closed: (dry.closed || []).length, open: (dry.positions || []).length },
+      scanner: { cash: Number(scannerCash().toFixed(2)), realized: Number(scannerRealized().toFixed(2)), starting: Number(sb.starting_balance || 0), closed: scannerClosed().length, open: (sb.positions || []).length },
+    },
+    ledger: ledgerStats(),
   };
 }
 
@@ -1777,12 +1939,6 @@ function makerKillSweep() {
     const mine = state.dry.closed.filter(t => t.strategy === lane.name && t.maker_fill);
     const st = makerWindowStats(mine, ls.maker_window_ts, minN);
     if (st.n_window >= minN && st.ev_upper < 0) killStrategy(lane.name, 'last ' + st.n_window + ' maker fills EV ' + st.ev_window + ' (95% upper ' + st.ev_upper + ')');
-  }
-  const nd = laneState('all_no_markets');
-  const book = state.all_no[state.mode];
-  if (nd.running && book && Array.isArray(book.closed_trades)) {
-    const st = makerWindowStats(book.closed_trades, nd.maker_window_ts, minN);
-    if (st.n_window >= minN && st.ev_upper < 0) killStrategy('all_no_markets', 'last ' + st.n_window + ' ALL NO fills EV ' + st.ev_window + ' (95% upper ' + st.ev_upper + ')');
   }
 }
 function makerPayload() {
@@ -1859,16 +2015,16 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   }
   if (qty < 1) { const ls = laneState(lane.name); ls.skips++; ls.last_skip = 'price $' + price.toFixed(2) + ' > order cap $' + cap.toFixed(2) + ' (no contract fits)'; return null; }
   // CROSS-LANE ANTI-STACK + CLUSTER CAP (2026-11-04 operator order: lanes
-  // trade the evidence zone like all_no). Lanes used to check only their own
+  // trade the evidence zone). Lanes used to check only their own
   // book - 4 lanes stacked one market and died together. The dry book obeys
-  // the same booking-site law as createAllNoEntry: max 2 per market, max 2
+  // the same booking-site law as createScannerEntry: max 2 per market, max 2
   // per settlement round. No caller can bypass this.
   const sameMkt = state.dry.positions.filter(p => p.market_id === q.ticker).length;
   if (sameMkt >= 2) { const lsm = laneState(lane.name); lsm.skips++; lsm.last_skip = 'anti-stack: ' + sameMkt + ' positions already in ' + q.ticker; return null; }
   const sameRound = state.dry.positions.filter(p => p.close_time && p.close_time === q.close_time).length;
   if (q.close_time && sameRound >= 2) { const lsr = laneState(lane.name); lsr.skips++; lsr.last_skip = 'cluster cap: ' + sameRound + ' positions already settle this round'; return null; }
   // LIFETIME MARKET CAP (CODE LAW 2026-11-04): no market is enterable more
-  // than MAX_MARKET_ENTRIES times, ever — same law the all_no book obeys.
+  // than MAX_MARKET_ENTRIES times, ever — same law the scanner book obeys.
   if (marketEntryCount(q.ticker) >= MAX_MARKET_ENTRIES) { const lsc = laneState(lane.name); lsc.skips++; lsc.last_skip = 'lifetime cap: ' + q.ticker + ' already entered ' + MAX_MARKET_ENTRIES + 'x'; return null; }
   const cost = Number((qty * price).toFixed(4));
   if (dryCash() < cost) { const ls = laneState(lane.name); ls.skips++; ls.last_skip = 'insufficient dry cash'; return null; }
@@ -1917,6 +2073,7 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   broadcast('strategy', lane.name + ' entry ' + side + ' ' + pos.market_id + ' @ ' + price);
   // Persist to SQLite
   persistPosition(pos);
+  broadcastLedger();
   save();
   return pos;
 }
@@ -2030,6 +2187,7 @@ function closeDryPosition(pos, exitPrice, reason, result) {
     } catch (e) { }
   }
   removePosition(pos.id);
+  broadcastLedger();
   save();
 }
 
@@ -2117,12 +2275,10 @@ async function engineTick() {
   for (const lane of list) {
     const ls = laneState(lane.name);
     if (!ls.running) continue;
-    // SCANNER LANES (all_no_markets, certainty) have no series and do not trade
-    // via engineTick - their own passes (runAllNoEngine / runCertaintyPass) own
-    // their ticks, skips, heartbeats and entries. activeQuote() on a series-less
-    // lane can only return 'no series', which stamped a fake verdict over the
-    // scanner's real one every tick (the 2026-11-14 status-table lie: all_no
-    // "0 entries / no series" while its scanner was alive and working).
+    // SCANNER LANES (certainty) have no series and do not trade via engineTick -
+    // runCertaintyPass owns their ticks, skips, heartbeats and entries.
+    // activeQuote() on a series-less lane can only return 'no series', which
+    // stamped a fake verdict over the scanner's real one every tick.
     if (!lane.seriesList || !lane.seriesList.length) continue;
     ls.last_tick = new Date().toISOString();
     const act = await activeQuote(lane);
@@ -2180,9 +2336,13 @@ async function engineTick() {
     const minPrice = lc.min_price ?? state.runtime.min_price;
     if (price >= maxPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' in blocked band'; continue; }
     if (price < minPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' below floor'; continue; }
+    // WINNING-BAND POLICY (2026-11-26): the mined ALL NO zones, enforced on
+    // every lane. Refusals are cheap; the archive says these cells lose.
+    const bp = bandPolicy(side, price);
+    if (!bp.ok) { ls.skips++; ls.last_skip = bp.reason; continue; }
 
     // TREND GATE (2026-11-11 hyperliquid_1h rewire, operator order): the proven
-    // noBook 2026-11-04 law ("winners entered while the move AWAY from the
+    // scanner 2026-11-04 law ("winners entered while the move AWAY from the
     // strike was continuing; losers were reversals"), transplanted to the lane
     // path with a horizon-scaled window: at 15m the driftless gaussian is
     // honest, at 1h+ it is blind - it priced a multi-hour HYPE slide as a YES
@@ -2196,7 +2356,7 @@ async function engineTick() {
       for (let i = pts.length - 1; i >= 0; i--) { if (nowT - pts[i].t >= winSec) { ref = pts[i]; break; } }
       if (ref && perSec) {
         const mom = (s.price - ref.p) / ref.p;                 // realized drift over the window
-        const driftWin = 0.5 * perSec * Math.sqrt(winSec);     // half a window-sigma (noBook threshold law)
+        const driftWin = 0.5 * perSec * Math.sqrt(winSec);     // half a window-sigma (scanner threshold law)
         const fading = (result.side === 'YES' && mom < -driftWin) || (result.side === 'NO' && mom > driftWin);
         if (fading) {
           ls.skips++; ls.last_skip = 'trend_gate ' + result.side + ' blocked: ' + (mom >= 0 ? '+' : '') + (mom * 100).toFixed(2) + '%/' + winSec + 's toward strike';
@@ -2238,6 +2398,17 @@ async function engineTick() {
     if (laneHeld.some(p => p.market_id === q.ticker)) { ls.skips++; ls.last_skip = 'already in this market'; continue; }
     const laneCap = Number(lc.max_concurrent) > 0 ? Number(lc.max_concurrent) : 3;
     if (laneHeld.length >= laneCap) { ls.skips++; ls.last_skip = 'lane at max concurrent (' + laneCap + ')'; continue; }
+    // ASSET+WINDOW CONCURRENCY CAP (2026-11-26): the ALL NO book never put
+    // more than three positions on one asset+settlement window; stacking four
+    // correlated rungs was the fastest way to turn one bad print into four
+    // losses. The helper maps KXBTC... to BTC|26NOV1222.
+    if (BAND_POLICY.asset_window_cap > 0) {
+      const aw = noAssetWindow(q.ticker);
+      if (aw) {
+        const awHeld = state.dry.positions.filter(p => noAssetWindow(p.market_id) === aw).length;
+        if (awHeld >= BAND_POLICY.asset_window_cap) { ls.skips++; ls.last_skip = 'asset-window cap ' + BAND_POLICY.asset_window_cap + ' (' + aw + ')'; continue; }
+      }
+    }
 
     // (max-hold ENTRY gate removed 2026-11-06: it refused every new entry once the
     // last entry was older than 5 minutes, which starved the lanes. Hold-time exits
@@ -2250,13 +2421,24 @@ async function engineTick() {
     // the vaccine was built to catch (btc|15m|NO claimed 0.48, realized 0.35,
     // n=51). Entry now requires adjusted − bid >= 3c (clears the ~1.7c fee at
     // these prices). Refused candidates become free shadow rows so their
-    // buckets keep learning. all_no and the harvester already obey this law.
-    const cal = CALIB.gate({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, minEdge: 0.03 });
+    // buckets keep learning. the scanner book and the harvester already obey this law.
+    const cal = CALIB.gate({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, minEdge: bandEdgeFloor() });
     if (!cal.ok) {
       ls.skips++; ls.last_skip = 'calib gate: ' + (cal.reason || 'refused');
       try { CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, gate: cal }); } catch (e) { }
       continue;
     }
+    // TRADING-HOURS LAW, EVERY LANE (2026-11-26): the law already guarded the
+    // certainty/lottery scanners and the shadow ledger, but the per-asset lanes
+    // never consulted it - 17Z alone was -$28.86 at 38.6% wr. Shadows above
+    // still record the refusal, so the law stays measurable.
+    if (hourBlockedUtc()) { ls.skips++; ls.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; continue; }
+    // C7 POLYWHALER CROSS-VENUE VETO (2026-11-27): only a candidate that has
+    // already passed every local gate can be stopped here. Strong opposing
+    // Polymarket whale flow is a reason not to press; the feed is fail-open.
+    const pwSig = polywhalerSignal(lane.asset, side);
+    if (pwSig && pwSig.veto) { ls.skips++; ls.last_skip = pwSig.reason; continue; }
+    if (pwSig && pwSig.aligned && pwSig.strong) log('polywhaler_confirm', { lane: lane.name, ticker: q.ticker, side, bias_usd: pwSig.bias_usd, n: pwSig.n });
     // OPERATOR_LAW: if the operator stopped this lane mid-tick, place NO order.
     // Enforce: operator's last button push is absolute law.
     OPERATOR_LAW.enforce('engineTick mid-tick check', { lane: lane.name, running: ls.running });
@@ -2381,7 +2563,11 @@ function dryCurve() {
 // ---------------------------------------------------------------------------
 // Strategy cards / stats
 // ---------------------------------------------------------------------------
-function laneTrades(name) { return state.dry.closed.filter(t => t.strategy === name); }
+function laneTrades(name) {
+  // Union ledger: series lanes close into state.dry.closed, while
+  // certainty/sniper/lottery close into the neutral scanner book.
+  return ledgerClosed().filter(t => t.strategy === name);
+}
 function dryTrades(name) {
   return (state.dry.closed || {}).fills
     ? dryFillsList().filter(t => t.strategy === name)
@@ -2392,7 +2578,8 @@ function cards() {
     const ls = laneState(lane.name);
     const closed = laneTrades(lane.name);
     const wins = closed.filter(t => t.pnl > 0).length;
-    const open = state.dry.positions.filter(p => p.strategy === lane.name);
+    const sb = scannerBook() || {};
+    const open = [].concat(state.dry.positions || [], sb.positions || []).filter(p => p.strategy === lane.name);
     const equity = curveFor(closed);
     const heartbeatAge = ls.heartbeat ? Math.round((Date.now() - new Date(ls.heartbeat).getTime()) / 1000) : null;
     const dryOpen = dryPositions().filter(p => p.strategy === lane.name);
@@ -2435,7 +2622,7 @@ function curveFor(closed) {
   return { labels, pnl: labels.map(d => { run += byDay.get(d); return Number(run.toFixed(2)); }) };
 }
 function tradesStats() {
-  const closed = state.dry.closed;
+  const closed = ledgerClosed();
   const bands = [
     { band: '0.00-0.20', lo: 0, hi: 0.20 }, { band: '0.20-0.40', lo: 0.2, hi: 0.4 },
     { band: '0.40-0.60', lo: 0.4, hi: 0.6 }, { band: '0.60-0.80', lo: 0.6, hi: 0.8 },
@@ -2465,25 +2652,30 @@ function modePayload(book) {
       exposure: dry.exposure, closed_trades: dry.closed_trades, error: dry.error,
     } : null,
     funding: { balance: dry ? dry.cash : null },
-    no_lanes_enabled: !!state.no_lanes_enabled,
     live_full: dry,
   };
 }
 
 function kalshiBlock(book) {
   const b = book || state.mode || 'dry';
-  // DRY mode: use paper positions from state.dry, never call real Kalshi account API
-  const markets = state.dry.positions.map(p => ({
-    ticker: p.market_id, shares: p.side === 'YES' ? p.qty : -p.qty,
-    exposure: p.cost, traded: p.qty, realized: null, fees: 0,
+  // DRY mode: use paper positions from the DRY book + scanner book, never call
+  // real Kalshi account API.
+  const sb = scannerBook() || {};
+  const allPos = [].concat(state.dry.positions || [], sb.positions || []);
+  const markets = allPos.map(p => ({
+    ticker: p.market_id, shares: p.side === 'YES' ? (p.qty || p.quantity) : -(p.qty || p.quantity),
+    exposure: p.cost, traded: p.qty || p.quantity, realized: null, fees: 0,
   }));
+  const closed = ledgerClosed();
   return {
     markets, events: [], held_count: markets.length, ghost_count: 0,
     market_count: markets.length, event_count: 0,
-    exposure: Number(deployed().toFixed(2)), fees: 0, realized: null,
-    cost_basis_known: true, cost_basis: Number(deployed().toFixed(2)),
-    ledger: { sales_realized: null, settlement_realized: Number(dryRealized().toFixed(2)), window_start: (state.dry.closed[0] || {}).exit_timestamp || null },
-    source: 'dry book (paper positions)', host: null,
+    exposure: Number((deployed() + (sb.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0)).toFixed(2)),
+    fees: 0, realized: null,
+    cost_basis_known: true,
+    cost_basis: Number((deployed() + (sb.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0)).toFixed(2)),
+    ledger: { sales_realized: null, settlement_realized: Number((dryRealized() + scannerRealized()).toFixed(2)), window_start: (closed[0] || {}).exit_timestamp || null },
+    source: 'dry book (paper positions + scanner ledger)', host: null,
   };
 }
 
@@ -2513,10 +2705,10 @@ function snapshotPayload(book) {
       positions: dryPositions(),
       strategy_cards: cards(),
       trades: tradesStats(),
+      ledger: ledgerStats(),
       data: { dry: { win_rate: dry.win_rate }, ai_cost_today: 0 },
       kalshi: kalshiBlock(b),
       market_titles: TITLES,
-      no_lanes_enabled: !!state.no_lanes_enabled,
       running_count: LANES.filter(l => laneState(l.name).running).length,
       uptime_sec: Math.round((Date.now() - new Date(state.booted_at).getTime()) / 1000),
       provenance: prov,
@@ -2555,121 +2747,39 @@ function lastProvenance() {
   };
 }
 
-// ---------------------------------------------------------------------------
-// ALL NO book - separate book tracking NO-side market positions + trades
-// ---------------------------------------------------------------------------
-// YES / NO view of the ALL NO book (YES-TWIN rows live in this book too).
-// Trades with no stored side are legacy NO. Only the VIEW is filtered: the
-// engine, the shared balance and the stored records are untouched.
-function bookForSide(src, sideFilter) {
-  const want = sideFilter === 'YES' || sideFilter === 'NO' ? sideFilter : null;
-  if (!want) return src;
-  const sideOk = t => (t.side || 'NO') === want;
-  const positions = (src.positions || []).filter(sideOk);
-  const closed = (src.closed_trades || []).filter(sideOk);
-  return Object.assign({}, src, {
-    positions,
-    closed_trades: closed,
-    total_pnl: closed.reduce((a, t) => a + (Number(t.pnl) || 0), 0),
-    entries: positions.length + closed.length,
-  });
-}
-
-function getAllNoBook(sideFilter) {
-  // Return current ALL NO book state (open positions + closed trades + tallies)
-  // The NO book runs in its own ledger: state.all_no['dry'] for paper DRY,
-  // state.all_no['dry'] for real-money DRY.
-  const mode = state.mode;
-  const rawBook = bookForSide(state.all_no[mode] || { starting_balance: 250, balance: 250, positions: [], closed_trades: [], total_pnl: 0, entries: 0 }, sideFilter);
-  const safeNum = (v, d = 0) => { const x = Number(v); return Number.isFinite(x) ? x : d; };
-  // A missing balance must stay UNKNOWN, not silently become 0.
-  const rawBalanceKnown = rawBook.balance != null && Number.isFinite(Number(rawBook.balance));
-  
-  // Calculate tallies from closed trades
-  const closed = rawBook.closed_trades || [];
-  const wins = closed.filter(t => t.pnl > 0).length;
-  const losses = closed.filter(t => t.pnl < 0).length;
-  const win_rate = closed.length > 0 ? (wins / closed.length) * 100 : 0;
-  // FEE TOTAL: LIVE trades carry `fees` (the real Kalshi amount); the DRY
-  // paper book carries `fee_paid`. Reading only `fee_paid` made the fee
-  // tally report $0.00 while real money was being paid in fees.
-  const tradeFee = (t) => (t.fees != null ? Number(t.fees) : Number(t.fee_paid || 0));
-  const total_fees = closed.reduce((sum, t) => sum + tradeFee(t), 0);
-  const avg_entry = closed.length > 0 ? closed.reduce((sum, t) => sum + t.entry_price, 0) / closed.length : 0;
-  
-  // Calculate open tally
-  const open = rawBook.positions || [];
-  const open_cost = open.reduce((sum, p) => sum + p.cost, 0);
-  const open_sweet = open.filter(p => p.entry_price >= 0.84 && p.entry_price <= 0.92).length;
-  
+// Neutral scanner-book view (certainty / sniper / lottery). Replaces the old
+// /api/scanner-book payload; the tape and diagnostics read this shape.
+function scannerBookPayload() {
+  const b = scannerBook() || { starting_balance: 0, balance: 0, positions: [], closed_trades: [], total_pnl: 0, entries: 0 };
+  const closed = Array.isArray(b.closed_trades) ? b.closed_trades : [];
+  const open = Array.isArray(b.positions) ? b.positions : [];
+  const wins = closed.filter(t => Number(t.pnl) > 0).length;
   return {
     book: {
-      balance: rawBalanceKnown ? Number(Number(rawBook.balance).toFixed(2)) : null,
-      // BALANCE TRUTH: a null balance means "the balance read failed", which is
-      // NOT the same as "the balance is zero". The tape and the dashboards must
-      // be able to tell those apart instead of showing $0.
-      balance_known: rawBalanceKnown,
-      balance_stale: rawBook.balance_stale === true,
-      starting: rawBook.starting_balance,
-      pnl: Number(safeNum(rawBook.total_pnl).toFixed(2)),
-      entries: safeNum(rawBook.entries),
-      mode: mode,
+      balance: Number((Number(b.balance) || 0).toFixed(2)),
+      balance_known: true,
+      starting: Number(b.starting_balance) || 0,
+      pnl: Number(scannerRealized().toFixed(2)),
+      entries: Number(b.entries) || closed.length,
+      mode: state.mode,
     },
-    open_rows: (open || []).map(p => ({
-      id: p.id,
-      market_id: p.market_id,
-      strategy: p.strategy || 'all_no_markets',
-      side: p.side || 'NO',
-      entry_price: p.entry_price,
-      quantity: p.quantity,
-      cost: Number(safeNum(p.cost).toFixed(2)),
+    open_rows: open.map(p => ({
+      id: p.id, market_id: p.market_id, strategy: p.strategy || 'scanner', side: p.side || 'NO',
+      entry_price: p.entry_price, quantity: p.quantity, cost: Number((p.cost || 0).toFixed(2)),
       entry_fair: p.fair_at_entry || 0.5,
-      edge: (p.edge_at_entry != null ? Number(p.edge_at_entry.toFixed(3)) : (p.fair_at_entry != null && p.entry_price != null ? Number((p.fair_at_entry - p.entry_price).toFixed(4)) : 0)),
-      kelly: Number(safeNum(p.kelly_fraction).toFixed(3)),
-      stop_loss: p.stop_loss,
-      take_profit: p.take_profit,
-      confidence: safeNum(p.confidence),
-      expiration: p.expiration,
-      status: p.status || 'resting',
-      mode: mode,
-      timestamp: p.opened_at,
+      edge: p.edge_at_entry != null ? Number(Number(p.edge_at_entry).toFixed(4)) : 0,
+      expiration: p.expiration, status: p.status || 'resting', timestamp: p.opened_at,
     })),
-    closed_rows: (closed || []).map(t => ({
-      id: t.id,
-      market_id: t.market_id,
-      strategy: t.strategy || 'all_no_markets',
-      side: t.side || 'NO',
-      entry_price: t.entry_price,
-      exit_price: t.exit_price,
-      quantity: t.quantity,
-      cost: Number(safeNum(t.cost).toFixed(2)),
-      proceeds: Number(safeNum(t.proceeds).toFixed(2)),
-      pnl: Number(safeNum(t.pnl).toFixed(2)),
-      roi: t.quantity > 0 && safeNum(t.cost) > 0 ? Number(((safeNum(t.pnl) / safeNum(t.cost)) * 100).toFixed(1)) : 0,
-      entry_fair: t.fair_at_entry || 0.5,
-      kelly: Number(safeNum(t.kelly_fraction).toFixed(3)),
-      fee_paid: Number(tradeFee(t).toFixed(3)),
-      exit_reason: t.exit_reason,
-      mode: mode,
-      entry_timestamp: t.opened_at,
-      exit_timestamp: t.closed_at,
+    closed_rows: closed.map(t => ({
+      id: t.id, market_id: t.market_id, strategy: t.strategy || 'scanner', side: t.side || 'NO',
+      entry_price: t.entry_price, exit_price: t.exit_price, quantity: t.quantity,
+      cost: Number((t.cost || 0).toFixed(2)), proceeds: Number((t.proceeds || 0).toFixed(2)),
+      pnl: Number((t.pnl || 0).toFixed(2)),
+      exit_reason: t.exit_reason, entry_timestamp: t.opened_at, exit_timestamp: t.closed_at,
     })),
-    tally: {
-      closed: closed.length,
-      wins,
-      losses,
-      win_rate: Number(win_rate.toFixed(1)),
-      pnl: Number(safeNum(rawBook.total_pnl).toFixed(2)),
-      fees: Number(total_fees.toFixed(2)),
-      avg_entry: avg_entry,
-    },
-    open_tally: {
-      positions: open.length,
-      contracts: open.reduce((sum, p) => sum + p.quantity, 0),
-      cost: Number(open_cost.toFixed(2)),
-      sweet: open_sweet,
-    },
-    no_lanes_enabled: state.no_lanes_enabled,
+    tally: { closed: closed.length, wins, losses: closed.length - wins,
+      win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
+      pnl: Number(scannerRealized().toFixed(2)) },
     boots: state.boot_count || 0,
   };
 }
@@ -2679,330 +2789,27 @@ function pumpFills(q) {
   for (const ev of FILLSIM.observe(q)) {
     if (ev.type !== 'filled' || !ev.intent.book) continue;
     const a = ev.intent.book;
-    // HARVESTER fills route to the harvester's own paper ledger; everything
-    // else books into the all_no book as before.
+    // Two booking destinations remain: the per-lane DRY book (lane_entry) and
+    // the harvester's own paper ledger.
     if (a.lane_entry) {
       const lref = LANE_BY_NAME.get(a.lane);
       if (lref) { const fillPos = openDryPosition(lref, a.q, a.side, a.price, a.fair, a.edge, a.sigma, { maker: true }); if (fillPos) laneState(lref.name).last_entry_at = Date.now(); }
       continue;
     }
     if (a.extra && a.extra.harvester) { HARVEST.bookFill(a); continue; }
-    createAllNoEntry(a.market_id, a.entry, a.qty, a.fair, a.edge, a.kelly, a.stop,
-      a.take_profit, a.confidence, a.expiration, a.extra);
   }
 }
 
-// SCAN TALLY (2026-11-06): why each market was rejected on the last ALL NO pass.
-let lastScanTally = {};
-async function noBook() {
-  const SCAN = {};
-  const sk = (r) => { SCAN[r] = (SCAN[r] || 0) + 1; };
-  // DIVERGENCE POLICY: Mirror is the LAB - keep gates loose (cluster=2, no
-  // price floor, HYPE live) to generate statistics. LIVE is the product with
-  // tight gates. Do NOT sync LIVE tightenings back into Mirror.
-  // Return available NO-side market recommendations for potential entries
-  // Scans ALL Kalshi series, not just DRY/LIVE lanes - open to ANY prediction market
-  const rows = [];
-  const allSeries = await getAllTradableSeries();
-  
-  for (const s of allSeries) {
-    // 2026-11-04: same blindness as activeQuote - hourly/daily ladders need a
-    // deep window to see their near-spot rungs (default sort shows top strikes).
-    const deepLadder = /^KX/.test(s) && !/15M$/.test(s);
-    const res = await marketsForSeries(s, deepLadder ? 300 : 12); // deeper scan: ladders have 200+ open strikes, near-spot rungs sit past the first 80
-    for (const q of res.markets || []) {
-      // Refresh the book and re-verify AT THE MOMENT OF THE DECISION, so the
-      // verdict covers exactly the prices that would be traded.
-      recordFact(quote_stream.apply(q));
-      pumpFills(q);
-      // FINALIZED MARKET SWEEP: settle every pending shadow (the vaccine's
-      // free lessons) and every harvester paper position the moment the REAL
-      // Kalshi result appears — for ALL markets, not just ones we hold.
-      if (q.result === 'yes' || q.result === 'no') {
-        try {
-          CALIB.settleResult(q.ticker, q.result === 'yes');
-          HARVEST.settleResult(q.ticker, q.result === 'yes');
-        } catch (e) { }
-      }
-      if (q.status === 'finalized' || q.result) { sk('finalized_or_resolved'); continue; }
-      if (!q.strike || !q.close_time) { sk('no_strike_or_close'); continue; }
-      
-      const asset = s.startsWith('KXB') ? 'BTC-USD' : s.startsWith('KXE') ? 'ETH-USD' : s.startsWith('KXX') ? 'XRP-USD' : s.startsWith('KXH') ? 'HYPE-USD' : null;
-      const sp = asset ? spot[asset] : null;
-      if (!sp || !Number.isFinite(sp.price)) { sk('no_spot'); continue; }
-      
-      // Compute fair value using Black-Scholes normal CDF
-      const perSec = perSecondVol(asset, 900);
-      const tau = Math.max(0, (new Date(q.close_time).getTime() - Date.now()) / 1000);
-      if (tau < 30 || tau > 3600) { sk('tau_outside_30_3600'); continue; } // only 30s-1hr contracts
-      
-      let fair = 0.5;
-      if (perSec && tau > 20) {
-        // PERP TILT (2026-11-04): Hyperliquid funding/premium/OI bias for this
-        // asset becomes a drift term, capped at 0.5*sigma*sqrt(tau) - the
-        // driftless gaussian was blind to derivatives positioning.
-        const perpB = perp.biasFor(asset);
-        const muTilt = (Number.isFinite(perpB.bias) ? perpB.bias : 0) * 0.5 * perSec * Math.sqrt(tau);
-        fair = 1 - normCdf((Math.log(sp.price / q.strike) + muTilt) / (perSec * Math.sqrt(tau)));
-      }
-      
-      // Strict fair value bounds
-      if (fair < 0.1 || fair > 0.9) { sk(perSec ? 'fair_outside_0.1_0.9' : 'no_realized_vol'); continue; }
-      
-      // Use REAL market quotes - no synthetic fallbacks
-      const no_bid = q.no_bid;
-      const no_ask = q.no_ask;
-      // 2026-11-04 OPERATOR ORDER: one-sided books are tradable. We POST at the
-      // bid, so a NO entry only needs a real NO bid. Quote sanity still applies.
-      if (q.facts_ok === false) { sk('facts_refused:' + (q.facts_verdict || '?')); continue; }   // DATA INTEGRITY: payload failed verification
-      if (!no_bid || no_bid <= 0.02 || (no_ask != null && no_ask >= 0.98)) { sk('no_bid_missing_or_extreme'); continue; }
-      
-      // Spread only where both sides exist; a one-sided book has no spread to test.
-      const spread = (no_ask != null) ? no_ask - no_bid : 0;
-      if (no_ask != null && spread > 0.06) { sk('wide_spread'); continue; } // skip wide spreads (the hard thin line)
-      
-      // Deep-value thesis, real basis: we ENTER at the bid (maker), so edge is
-      // measured against the bid. Model prob >= min_fair and entry <= cap
-      // (high win rate, capped risk, big payout).
-      // YES-TWIN: the identical thesis mirrored to the other side of the book -
-      // a cheap high-probability YES is the same trade as a cheap
-      // high-probability NO. One scan, both sides, per-side caps.
-      const anCfg = { min_fair: 0.65, max_fair: 0.85, max_no_price: 0.35, max_yes_price: 0.35, min_edge: 0.02, allow_yes: true, ...(state.runtime.all_no || {}) };
-      const mkRow = (side, fairSide, bid, askPx) => {
-        if (state.safe_mode) { sk('safe_mode'); return; }   // FAIL CLOSED
-        const cap = side === 'YES' ? anCfg.max_yes_price : anCfg.max_no_price;
-        if (bid == null) { sk('no_bid_side_' + side); return; }
-        const sideSpread = askPx != null ? askPx - bid : 0;
-        if (askPx != null && sideSpread > 0.06) { sk('side_spread_wide'); return; } // per-side thin line
-        // FAT-TAIL MARGIN: HYPE's jumps crush a smooth gaussian model. Demand
-        // more probability margin there.
-        const fairFloor = asset === 'HYPE-USD' ? Math.max(anCfg.min_fair, 0.58) : anCfg.min_fair;
-        if (fairSide < fairFloor) { sk('fair_below_floor'); return; }                   // probability floor
-        // CONFIDENCE CEILING (ledger law 2026-11-08): entry-fair 0.85+ is the
-        // -$198.61 hole (n=1983). The ceiling is now 0.85 in CODE — the lab
-        // sampled that zone long enough to convict it. Runtime may LOWER it,
-        // never raise it (runtime spread merges after the literal only for
-        // fields it defines; this literal pins the default).
-        if (fairSide > (anCfg.max_fair != null ? anCfg.max_fair : 9.99)) { sk('fair_above_ceiling'); return; }
-        if (bid > cap) { sk('bid_above_cap'); return; }                              // price cap (cheap only)
-        if (bid < (anCfg.min_entry_price || 0)) { sk('bid_below_min_entry'); return; }     // no sub-floor lottery tickets
-        // MOMENTUM CONFIRMATION: the gaussian model knows only distance from
-        // strike. Winners entered while the move AWAY from the strike was
-        // continuing; losers were reversals. Block entries when spot is
-        // driving back toward the strike faster than half a 60s sigma.
-        const pts = (sp && Array.isArray(sp.points)) ? sp.points : [];
-        if (pts.length >= 31 && perSec) {
-          const mom = (sp.price - pts[pts.length - 31].p) / pts[pts.length - 31].p;
-          const drift60 = 0.5 * perSec * Math.sqrt(60);
-          if (side === 'NO' && mom > drift60) { sk('momentum_block'); return; }   // spot rising toward strike
-          if (side === 'YES' && mom < -drift60) { sk('momentum_block'); return; } // spot falling toward strike
-        }
-        const e = fairSide - bid;                           // REAL maker edge
-        if (e < anCfg.min_edge) { sk('edge_below_min'); return; }
-        // TOO-GOOD FILTER (CODE LAW 2026-11-04): an edge > 0.15 means the
-        // MODEL is wrong, not that the market is giving money away. This cap
-        // lives in CODE, not runtime config — the Oct 26 config surgery that
-        // raised max_edge to 0.30 is exactly how 1,136 zero-win entries got
-        // made. No runtime override may ever raise it.
-        if (e > MAX_CLAIMED_EDGE) { sk('edge_above_code_cap'); antiBook(q, side, bid, fairSide, null, perSec || null, tau, sp); return; }
-        // THE VACCINE: the claimed fair is a hypothesis, not a probability.
-        // The bucket's REALIZED record (with market price as prior) is the
-        // only probability we trade against. Blocked candidates become free
-        // shadow rows so the bucket keeps learning while we refuse to pay.
-        const cal = CALIB.gate({
-          ticker: q.ticker, side, strategy: 'all_no_markets',
-          claimed: fairSide, price: bid, minEdge: Math.max(anCfg.min_edge, 0.05),
-        });
-        if (!cal.ok) {
-          sk('calib_gate_refused');
-          CALIB.shadowOpen({
-            ticker: q.ticker, side, strategy: 'all_no_markets',
-            claimed: fairSide, price: bid, gate: cal,
-            sigma: perSec || null, tau, strike: q.strike, spot: (sp && sp.price) || null,
-          });
-          // FADE-THE-MODEL (2026-11-08): a refused OVERSTATEMENT is the one
-          // refusal the ledger itself says was right to refuse — the anti
-          // side is the candidate worth measuring (see antiBook).
-          antiBook(q, side, bid, fairSide, cal, perSec || null, tau, sp);
-          return;
-        }
-        const kelly = Math.max(0, e / (1 - bid));
-        const kellyCapped = Math.min(0.25, kelly);          // cap at 25% Kelly
-        // OPERATOR ORDER 2026-11-04: every order ≤ $0.50. The Kelly notional
-        // (hardcoded $5 before) is now min(effectiveClip(), 5*kelly), and if
-        // even one contract doesn't fit that budget the row is DROPPED. The old
-        // Math.max(1, ...) forced a $0.61 YES through on KXBTC15M (2026-11-04).
-        const qBudget = Math.min(effectiveClip(), 5 * kellyCapped);
-        const q2 = Math.floor(qBudget / Math.max(0.01, bid));
-        if (q2 < 1) { sk('qty_below_1'); return; }
-        rows.push({
-          id: q.ticker,
-          market: q.title,
-          market_id: q.ticker,
-          strategy: 'all_no_markets',
-          side,
-          limit_entry: bid, // MAKER at bid
-          qty: q2,
-          cost: Number((q2 * bid).toFixed(2)),
-          fair: Number(fairSide.toFixed(3)),
-          edge: Number(e.toFixed(4)),
-          kelly: Number(kellyCapped.toFixed(3)),
-          stop: Number((bid * 0.8).toFixed(3)),
-          take_profit: null,   // DEAD (operator order, 2026-11-03): winners ride to settlement
-          confidence: Number(Math.min(1, e / 0.08).toFixed(2)),
-          expiration: q.close_time,
-          status: 'candidate',
-          source: res.source,
-          host: res.host,
-          spread: sideSpread,
-          one_sided: askPx == null,
-          tau,
-          strike: q.strike,
-          sigma: perSec || null,
-          spot_product: asset,
-          // THE VACCINE VERDICT: empirical posterior, bucket n, realized rate.
-          calib: cal,
-          adjusted: cal.adjusted,
-        });
-      };
-      mkRow('NO', fair, no_bid, no_ask);
-      if (anCfg.allow_yes !== false) mkRow('YES', 1 - fair, q.yes_bid, q.yes_ask);
-    }
-  }
-  
-  // Sort by edge * confidence (quality-adjusted edge)
-  lastScanTally = SCAN;
-  rows.sort((a, b) => (b.edge * b.confidence) - (a.edge * a.confidence));
-  return rows.slice(0, 20); // top 20 only
-}
-
-// Fetch ALL tradable Kalshi series (not just LANES)
-async function getAllTradableSeries() {
-  // Bounded scan: the crypto lane series always, then the most liquid open series, max 30.
-  // An unbounded scan made hundreds of rate-limited Kalshi calls per pass and never finished.
-  try {
-    // 2026-11-04 shared-key fix: go through kalshi.get() so this heavy
-    // /markets?limit=500 scan is an UNSIGNED public read (per-IP budget),
-    // not a signed live-key call every scan pass.
-    const r = await kalshi.get('/markets', { query: { status: 'open', limit: 500 }, ttlMs: 30000 });
-    const data = r.data;
-    const bySeries = new Map();
-    for (const m of data.markets || []) {
-      const s = m.series_ticker || String(m.ticker || '').split('-')[0];
-      if (!s) continue;
-      const rec = bySeries.get(s) || { oi: 0 };
-      rec.oi += Number(m.open_interest_fp) || 0;
-      bySeries.set(s, rec);
-    }
-    const lanesSeries = Array.from(new Set(LANES.flatMap(l => l.seriesList || []).filter(Boolean)));
-    // COMBAT: series discovered by kind (handles rotated/delayed 1-hour ids)
-    // always make the scan list, even before they rank by open interest.
-    const kindSeries = Object.values(series_kind.cache).map(c => c && c.series).filter(Boolean);
-    const ranked = Array.from(bySeries.entries()).map(([s, r]) => ({ s, oi: r.oi })).sort((a, b) => b.oi - a.oi).map(x => x.s);
-    return Array.from(new Set([...lanesSeries, ...kindSeries, ...ranked])).slice(0, 30);
-  } catch (e) {
-    // Fallback to LANES series
-    return Array.from(new Set(LANES.flatMap(l => l.seriesList || []).filter(Boolean)));
-  }
-}  
+// SCANNER BOOKING (certainty / sniper / lottery)
 // ---------------------------------------------------------------------------
-// ALL NO MARKETS - Entry/Exit Trade Functions
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// THE FADE-THE-MODEL LANE (operator order 2026-11-08): "do the opposite of
-// what you think, in dry." The honest version of that instinct. The PURE
-// inverse of every loser cannot win (fees + spread + noise hit both sides,
-// and inverting a coin is the same coin) — but this repo's own forensics
-// convicted the MODEL of systematic overstatement: btc_1h NO@6-8c claimed
-// fair 0.65+ went 0/1136, meaning the market side (YES@93c) won 1136/1136 at
-// ~+7c each. So: when the calibration ledger CONVICTS a zone WITH EVIDENCE
-// (claimed - realized >= threshold on a warm bucket), this lane buys the
-// OTHER side in DRY at the complement price. The dry book and /api/shadow
-// then settle it against reality — if the fade prints, the operator was
-// right; if fees/spread/noise eat it, the numbers say so. Proof, not opinion.
-// ---------------------------------------------------------------------------
-const ANTI_DEFAULTS = {
-  enabled: true,
-  min_overstatement: 0.10,   // conviction floor: claimed - adjusted must clear this
-  min_evidence_n: 20,        // bucket or zone must carry this many settled rows (not noise)
-  min_edge: 0.03,            // anti-side empirical edge after paying the complement price
-  max_price: 0.97,           // never pay more for the anti side
-  min_price: 0.55,           // below this the "opposite" is the same lottery, not a fade
-  max_concurrent: 6,
-  notional_dollars: 0.50,    // operator law: every order <= $0.50
-};
-const antiTried = new Map(); // ticker -> ts (10min per-ticker cooldown)
-function antiCfg() {
-  return Object.assign({}, ANTI_DEFAULTS, (state.runtime.all_no && state.runtime.all_no.anti_model) || {});
-}
-function antiBook(q, side, bid, fairSide, calIn, perSec, tau, sp) {
-  try {
-    const cfg = antiCfg();
-    const ls = laneState('anti_model');
-    ls.heartbeat = new Date().toISOString();
-    if (!cfg.enabled) { ls.last_skip = 'lane disabled in config'; return; }
-    if (hourBlockedUtc()) { ls.skips++; ls.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; return; }
-    const t = antiTried.get(q.ticker);
-    if (t && Date.now() - t < 10 * 60 * 1000) return;
-    // The ledger verdict (recomputed for the too-good-to-be-true refusals,
-    // which never reach the calibration gate on their own path).
-    let cal = calIn;
-    if (!cal) cal = CALIB.gate({ ticker: q.ticker, side, strategy: 'all_no_markets', claimed: fairSide, price: bid, minEdge: 0.05 });
-    // CONVICTION: the ledger must have caught the model lying, with evidence.
-    // Every filter step names its skip reason so the operator can SEE why the
-    // fade did or did not fire - the lane is auditable, not a black box.
-    const overstatement = Number(cal.bias);
-    if (!Number.isFinite(overstatement) || overstatement < cfg.min_overstatement) { ls.skips++; ls.last_skip = 'no conviction (bias ' + (Number.isFinite(overstatement) ? overstatement.toFixed(3) : '?') + ' < ' + cfg.min_overstatement + ')'; return; }
-    const evN = Math.max(cal.n || 0, cal.zone_n || 0);
-    if (evN < cfg.min_evidence_n) { ls.skips++; ls.last_skip = 'conviction thin (n=' + evN + ')'; return; }
-    // The anti side: buy the OTHER side of the SAME market at the complement.
-    const antiSide = side === 'YES' ? 'NO' : 'YES';
-    const antiPrice = Math.round((1 - bid) * 100) / 100;
-    if (!(antiPrice >= cfg.min_price && antiPrice <= cfg.max_price)) { ls.skips++; ls.last_skip = 'anti price ' + antiPrice.toFixed(2) + ' outside ' + cfg.min_price + '-' + cfg.max_price; return; }
-    const antiProb = 1 - (Number.isFinite(Number(cal.adjusted)) ? Number(cal.adjusted) : bid);
-    const edge = antiProb - antiPrice;
-    if (!(edge >= cfg.min_edge)) { ls.skips++; ls.last_skip = 'anti edge ' + edge.toFixed(3) + ' < ' + cfg.min_edge + ' (fees/spread eat it)'; return; }
-    const book = state.all_no[state.mode];
-    if (!book) return;
-    const openAnti = book.positions.filter(p => (p.strategy || '') === 'anti_model' && p.status === 'resting');
-    if (openAnti.length >= cfg.max_concurrent) { ls.last_skip = 'max concurrent anti positions'; return; }
-    // Never hold both sides of one market (the dry book may want the
-    // convicted side for its own evidence; the fade takes only the mirror).
-    if (book.positions.some(p => p.market_id === q.ticker && p.status === 'resting')) return;
-    const qty = Math.max(1, Math.floor(cfg.notional_dollars / antiPrice));
-    const res = createAllNoEntry(q.ticker, antiPrice, qty, Number(antiProb.toFixed(4)), Number(edge.toFixed(4)), 0, null, null, 1, q.close_time, {
-      strategy: 'anti_model', side: antiSide,
-      strike: q.strike != null ? q.strike : null, sigma: perSec || null,
-      anti: { faded_side: side, faded_claimed: Number(fairSide.toFixed(4)), faded_price: bid, conviction: Number(overstatement.toFixed(4)), evidence_n: evN },
-    });
-    antiTried.set(q.ticker, Date.now());
-    if (res && res.ok) {
-      ls.last_edge = Number(edge.toFixed(4)); // entries counted at the booking site (createAllNoEntry)
-      log('anti_model_entry', {
-        market_id: q.ticker, side: antiSide, px: antiPrice, qty,
-        faded: side + '@' + bid, claimed: Number(fairSide.toFixed(3)),
-        conviction: Number(overstatement.toFixed(3)), evidence_n: evN,
-        empirical_prob: Number(antiProb.toFixed(3)), edge: Number(edge.toFixed(3)),
-      });
-      // Free double-entry: the vaccine ledger learns the anti zone too, and
-      // /api/shadow will grade THIS idea by its own settled rows.
-      CALIB.shadowOpen({ ticker: q.ticker, side: antiSide, strategy: 'anti_model', claimed: antiProb, price: antiPrice, sigma: perSec || null, tau, strike: q.strike != null ? q.strike : null, spot: (sp && sp.price) || null });
-    } else if (res && res.error) {
-      ls.skips++; ls.last_skip = 'entry refused: ' + res.error;
-    }
-  } catch (e) {
-    try { log('anti_model_error', { error: String(e && e.message || e).slice(0, 200) }); } catch (e2) { }
-  }
-}
-
-function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge, kelly, stop_loss, take_profit, confidence, expiration, extra) {
+function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edge, kelly, stop_loss, take_profit, confidence, expiration, extra) {
   // OPERATOR RULE (2026-11-06): a trade must close within 30 days of opening.
   // HOLD RULE: fail-closed - missing/invalid close_time blocks the entry
   // (the old check silently skipped when expiration was absent).
   const holdOk = holdRule.entryAllowed(expiration, Date.now());
   if (!holdOk.ok) return { error: 'hold rule: ' + holdOk.reason };
   const mode = state.mode;
-  const book = state.all_no[mode];
+  const book = state.scanner_book[mode];
   if (!book) return { error: 'Book not found for mode: ' + mode };
   const x = extra || {};
 
@@ -3015,12 +2822,12 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
       typeof kelly !== 'number' || !Number.isFinite(kelly) ||
       typeof confidence !== 'number' || !Number.isFinite(confidence) ||
       !market_id || !expiration) {
-    return { error: 'Skipping all_no entry: incomplete market data' };
+    return { error: 'Skipping scanner entry: incomplete market data' };
   }
 
   // 2026-11-04 SURGERY (the fourth path): this function no longer trusts its
   // callers. Four callers size positions their own way - the dashboard POST
-  // /api/no-lanes/entry, the certainty lane, pumpFills, runAllNoEntry - and a
+  // /api/scanner-entry, the certainty lane and pumpFills - and a
   // dashboard entry booked qty=2 @ $0.56 ($1.12) at 01:30:26 while every
   // scanner path was already capped. The operator law is enforced HERE, at
   // the only booking site, so no caller can bypass it again.
@@ -3041,14 +2848,17 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
   //   sniper    - |z|>=4, <=150s left (the decided tier)
   //   lottery   - >=5sigma far rungs, NO at 0.95-0.985 (order #3)
   // Everything else stays under the $0.50 data-buy cap, unchanged.
-  const EXTREMES_CAP_STRATEGIES = new Set(['certainty', 'sniper', 'lottery']);
-  const cap = EXTREMES_CAP_STRATEGIES.has(x.strategy) ? Math.max(effectiveClip(), CERTAINTY_ORDER_CAP_DOLLARS) : effectiveClip();
+  // certainty/sniper size as a PERCENT of the shared bankroll (2026-11-27);
+  // lottery stays a one-contract lottery ticket at the $1.05 extremes cap.
+  const cap = (x.strategy === 'certainty' || x.strategy === 'sniper')
+    ? certaintyOrderCap()
+    : (x.strategy === 'lottery' ? Math.max(effectiveClip(), CERTAINTY_ORDER_CAP_DOLLARS) : effectiveClip());
   const cappedQty = Math.floor(cap / Math.max(0.01, entry_price));
   if (cappedQty < 1) {
     return { error: 'Entry refused: price $' + entry_price.toFixed(2) + ' > order cap $' + cap.toFixed(2) + ' (no contract fits)' };
   }
   if (quantity > cappedQty) {
-    log('all_no_qty_capped', { market_id, asked: quantity, allowed: cappedQty, entry_price });
+    log('scanner_qty_capped', { market_id, asked: quantity, allowed: cappedQty, entry_price });
     quantity = cappedQty;
   }
   // ANTI-STACK + CLUSTER re-checked at BOOKING time (fill-lag stacking put 8
@@ -3062,7 +2872,7 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
   // REHAB DNA (2026-11-10): a lane on probation trades only inside its
   // measured DNA - edge bar AND price band. Refusal here is treatment, not
   // punishment.
-  const rh = REHAB.entryCheck(x.strategy || "all_no_markets", edge, entry_price);
+  const rh = REHAB.entryCheck(x.strategy || "scanner", edge, entry_price);
   if (!rh.ok) return { error: rh.reason };
   const sameRound = book.positions.filter(p => p.expiration === expiration).length;
   if (sameRound >= 2) return { error: 'Entry refused: cluster cap (' + sameRound + ' positions already in this round)' };
@@ -3086,7 +2896,7 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
   const position = {
     id,
     market_id,
-    strategy: x.strategy || 'all_no_markets',
+    strategy: x.strategy || 'scanner',
     side: x.side || 'NO',
     spot: x.spot_product || null,
     strike: x.strike != null ? x.strike : null,
@@ -3119,19 +2929,20 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
   bumpMarketEntry(position.market_id);
   // LANE ENTRY COUNTER AT THE BOOKING SITE (2026-11-14): the lane card's
   // `entries` used to move only for engineTick lanes and certainty's own pass -
-  // all_no fills booked here (engine maker path, FILLSIM fills, dashboard)
-  // never counted, so the status table read "all_no 0 entries" over a
+  // scanner fills booked here (engine maker path, FILLSIM fills, dashboard)
+  // were never counted, so the status table read "scanner 0 entries" over a
   // 2,000+ entry book. Every booked open now counts exactly once, here
   // (openDryPosition keeps its own bump - it is the other booking site).
-  try { const bls = laneState(position.strategy || 'all_no_markets'); if (bls) bls.entries++; } catch (e) { }
+  try { const bls = laneState(position.strategy || 'scanner'); if (bls) bls.entries++; } catch (e) { }
+  broadcastLedger();
   save();
 
   return { ok: true, position, balance: book.balance };
 }
 
-function closeAllNoPosition(position_id, exit_price, exit_reason) {
+function closeScannerPosition(position_id, exit_price, exit_reason) {
   const mode = state.mode;
-  const book = state.all_no[mode];
+  const book = state.scanner_book[mode];
   if (!book) return { error: 'Book not found for mode: ' + mode };
 
   const idx = book.positions.findIndex(p => p.id === position_id);
@@ -3139,7 +2950,7 @@ function closeAllNoPosition(position_id, exit_price, exit_reason) {
 
   // CLOSE IDEMPOTENCY (2026-11-10): a replayed sweep or a rollback-reopened
   // position must never credit proceeds twice for the same settled id. With
-  // collision-free ids (createAllNoEntry) and the boot retag of legacy rows,
+  // collision-free ids (createScannerEntry) and the boot retag of legacy rows,
   // this membership check is exact.
   if ((book.closed_trades || []).some(t => t.id === position_id)) {
     return { error: 'Close refused: position already settled (dedupe guard)' };
@@ -3226,8 +3037,8 @@ function closeAllNoPosition(position_id, exit_price, exit_reason) {
   book.balance += proceeds - fee_exit;
   book.total_pnl += net_pnl;
   noteClipOutcome(net_pnl);
-  // FORENSICS LAW (2026-11-04): every closed all_no trade lands in SQLite —
-  // trades table, settlement table, and the calibration ledger. The all_no
+  // FORENSICS LAW (2026-11-04): every closed scanner trade lands in SQLite —
+  // trades table, settlement table, and the calibration ledger. The scanner
   // book was in-memory only; 92k rows of forensics could not see it.
   try {
     persistTrade(trade);
@@ -3245,9 +3056,10 @@ function closeAllNoPosition(position_id, exit_price, exit_reason) {
         horizon: pos.horizon, ts: pos.opened_at,
       });
     }
-  } catch (e) { console.error('all_no persist failed:', e.message); }
+  } catch (e) { console.error('scanner persist failed:', e.message); }
+  broadcastLedger();
   save();
-  log('all_no_exit', { id: pos.id, market_id: pos.market_id, entry: pos.entry_price, exit: exit_price, pnl: net_pnl, balance_after: book.balance });
+  log('scanner_exit', { id: pos.id, market_id: pos.market_id, entry: pos.entry_price, exit: exit_price, pnl: net_pnl, balance_after: book.balance });
 
   return { ok: true, trade, balance: book.balance, pnl: net_pnl };
 }
@@ -3258,7 +3070,7 @@ function strategyForSeries(series) {
 }
 
 // ---------------------------------------------------------------------------
-// ALL NO MARKETS - Kalshi order placement
+// Scanner-book Kalshi order placement (retired with ALL NO)
 // ---------------------------------------------------------------------------
 // REMOVED: postAllNoOrder posted a malformed Kalshi order (no ticker, bogus
 // option_type/taker fields, dry-account signature) from a PAPER book. The DRY
@@ -3349,12 +3161,6 @@ async function serveDashboard(route, res) {
 
 async function serveYesMarkets(res) {
   // REMOVED 2026-11-07: yes-markets.html page purged (dead UI). Route deleted.
-  res.writeHead(404, { 'Content-Type': 'text/plain' });
-  return res.end('gone');
-}
-
-async function serveAllNoMarkets(res) {
-  // REMOVED 2026-11-07: all-no-markets.html page purged (dead UI). Route deleted.
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   return res.end('gone');
 }
@@ -3482,7 +3288,7 @@ async function handle(req, res) {
     // unstacked settles + the auto-revert state + the lane's last stack.
     const st = state.stack || {};
     const gate = conviction.stackAllowed(st);
-    const ls = laneState('all_no_markets');
+    const ls = laneState('certainty');
     return json(res, {
       tallies: { stacked: st.stacked || { n: 0, wins: 0 }, unstacked: st.unstacked || { n: 0, wins: 0 } },
       gate, reverted_at: st.reverted_at || null, reverted_reason: st.reverted_reason || null,
@@ -3536,7 +3342,7 @@ if (p === '/api/alpha') {
   // HARVESTER KILL SWITCH (2026-11-15 win-rate reckoning): its own settled
   // record convicted it — n=348 settled, 35.9% wr, -$33.02, EV -$0.095/ct —
   // bids living in the 0.4-0.6 zone the price-bucket table convicts twice
-  // (all_no settled: 0.4-0.6 = -$16.93 combined). Operator button follows the
+  // (scanner settled: 0.4-0.6 = -$16.93 combined). Operator button follows the
   // lottery/arb precedent: flips state.harvester.enabled, which the tick
   // checks every pass. Open paper positions settle normally; stats persist.
   if (p === '/api/harvester/toggle' && method === 'POST') {
@@ -3550,6 +3356,23 @@ if (p === '/api/alpha') {
   if (p === '/api/lottery') return json(res, { config: lotteryCfg(), state: lotteryPublic() });
   if (p === '/api/arb') return json(res, ARB ? ARB.snapshot() : { error: 'arb module off' });
   if (p === '/api/whales') return json(res, whalePublic());
+  // C7 POLYWHALER: read-only cross-venue whale flow + the exact veto signal
+  // every lane consults. POST /refresh forces a fetch; POST /toggle is the
+  // operator kill switch.
+  if (p === '/api/polywhaler') return json(res, polywhalerPublic());
+  if (p === '/api/polywhaler/refresh' && method === 'POST') {
+    const r = await runPolywhalerScan(true);
+    return json(res, Object.assign({ ok: !!(r && r.ok) }, polywhalerPublic()));
+  }
+  if (p === '/api/polywhaler/toggle' && method === 'POST') {
+    const b = await readBody(req);
+    state.polywhaler = state.polywhaler || {};
+    state.polywhaler.enabled = !!(b && b.enabled);
+    if (b && Number.isFinite(Number(b.veto_usd))) state.polywhaler.veto_usd = Number(b.veto_usd);
+    if (b && Number.isFinite(Number(b.min_usd))) state.polywhaler.min_usd = Number(b.min_usd);
+    save(); log('control', { action: 'polywhaler_toggle', enabled: state.polywhaler.enabled });
+    return json(res, { ok: true, state: polywhalerPublic() });
+  }
   if (p === '/api/lottery/toggle' && method === 'POST') {
     const b = await readBody(req);
     state.lottery = state.lottery || {};
@@ -3622,30 +3445,16 @@ if (p === '/api/alpha') {
     }
   if (p === '/api/mode') return json(res, modePayload());
 
-  // --- no lanes
-  if (p === '/api/no-lanes' && method === 'POST') {
-    const b = await readBody(req);
-    state.no_lanes_enabled = !!b.enabled;
-    save();
-    broadcast('config', 'no_lanes ' + state.no_lanes_enabled);
-    return json(res, { no_lanes_enabled: state.no_lanes_enabled });
-  }
-  if (p === '/api/no-lanes') return json(res, { no_lanes_enabled: !!state.no_lanes_enabled });
   if (p === '/api/fill-realism') return json(res, FILLSIM.stats());
   if (p === '/api/maker') return json(res, makerPayload());
-  if (p === '/api/scan') return json(res, { all_no_scan: lastScanTally, spot_lag: Object.fromEntries(SPOT_PRODUCTS.map(x => [x, { lag_s: spot[x].last_frame_lag_s == null ? null : spot[x].last_frame_lag_s, via: spot[x].via || null }])), generated_at: new Date().toISOString() });
-  if (p === '/api/no-lanes/book') {
-    // Return ALL NO book: positions, trades, and tallies
-    const bookData = getAllNoBook(u.searchParams.get('side'));
-    return json(res, Object.assign(bookData, { generated_at: new Date().toISOString() }));
-  }
-
+  if (p === '/api/scanner-book') return json(res, Object.assign(scannerBookPayload(), { generated_at: new Date().toISOString() }));
+  if (p === '/api/scan') return json(res, { spot_lag: Object.fromEntries(SPOT_PRODUCTS.map(x => [x, { lag_s: spot[x].last_frame_lag_s == null ? null : spot[x].last_frame_lag_s, via: spot[x].via || null }])), generated_at: new Date().toISOString() });
   // ONE ATOMIC SNAPSHOT for the tape. The tape used to poll three endpoints
   // separately, so a trade that closed between two of those calls appeared in
   // one view and not the other: the tape printed a CLOSE with a balance that
   // had already moved on. One snapshot = one consistent truth.
   if (p === '/api/tape-snapshot') {
-    const bookData = getAllNoBook(u.searchParams.get('side'));
+    const bookData = scannerBookPayload();
     const per = Math.max(1, Math.min(200, Number(u.searchParams.get('per_page') || 200)));
     const all = state.dry.closed.slice().reverse();
     return json(res, {
@@ -3658,7 +3467,7 @@ if (p === '/api/alpha') {
         per_page: per,
         // Same shape as /api/recent-trades so the tape logic is unchanged.
         trades: all.slice(0, per),
-        total_pnl: Number(all.filter(t => t.strategy !== 'all_no_markets').reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
+        total_pnl: Number(all.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
       },
       health: {
         ok: true,
@@ -3668,24 +3477,6 @@ if (p === '/api/alpha') {
         uptime_sec: Math.round((Date.now() - new Date(state.booted_at).getTime()) / 1000),
       },
     });
-  }
-  
-  if (p === '/api/no-lanes/entry' && method === 'POST') {
-    // Create a new ALL NO MARKETS position
-    const b = await readBody(req);
-    const result = createAllNoEntry(
-      b.market_id,
-      Number(b.entry_price),
-      Number(b.quantity),
-      Number(b.fair_at_entry || 0.5),
-      Number(b.edge || 0),
-      Number(b.kelly || 0),
-      b.stop_loss ? Number(b.stop_loss) : null,
-      b.take_profit ? Number(b.take_profit) : null,
-      Number(b.confidence || 0),
-      b.expiration
-    );
-    return json(res, result, result.error ? 400 : 200);
   }
   
   // --- SHADOW SCOREBOARD: what the free ledger has PROVEN, per cell --------
@@ -3715,44 +3506,6 @@ if (p === '/api/alpha') {
       cents_per_contract: Number((100 * c.pnl / c.n).toFixed(2)),
     })).sort((a, b) => b.cents_per_contract - a.cents_per_contract);
     const hours = rank(byHour), strats = rank(byStrat), bands = rank(byBand), sides = rank(bySide);
-    // ARM GATE (2026-11-13): objective re-arm criteria for the all_no lane
-    // from its own shadow ledger (operator rule: never arm on a heater).
-    // READY requires: (1) sample >= 14 days or >= 5000 graded rows; (2) pnl
-    // positive EXCLUDING the best single day (regime bias); (3) both money
-    // bands (0.50-0.60, 0.60-0.70) each n>=20 with realized >= claimed.
-    let armGate = null;
-    try {
-      const armRows = await dbAll(`SELECT ts, claimed_fair, entry_price, outcome, pnl FROM calibration WHERE strategy='all_no_markets' AND source='shadow' AND outcome IN (0,1) ORDER BY ts`);
-      const byDay = new Map(); let pnlAll = 0, nAll = 0;
-      const band = (lo, hi) => {
-        const rs = armRows.filter(r => { const px = Number(r.entry_price); return px >= lo && px < hi; });
-        const bn = rs.length, wins = rs.reduce((a, r) => a + Number(r.outcome), 0);
-        const claimed = bn ? rs.reduce((a, r) => a + Number(r.claimed_fair || 0), 0) / bn : null;
-        const realized = bn ? wins / bn : null;
-        const ok = bn >= 20 && realized != null && claimed != null && realized >= claimed;
-        return { n: bn, claimed: claimed != null ? Number(claimed.toFixed(3)) : null, realized: realized != null ? Number(realized.toFixed(3)) : null, pnl: Number(rs.reduce((a, r) => a + (Number(r.pnl) || 0), 0).toFixed(2)), ok };
-      };
-      for (const r of armRows) {
-        nAll++; pnlAll += Number(r.pnl) || 0;
-        const d = String(r.ts).slice(0, 10);
-        byDay.set(d, (byDay.get(d) || 0) + (Number(r.pnl) || 0));
-      }
-      const days = armRows.length ? (Date.parse(armRows[armRows.length - 1].ts) - Date.parse(armRows[0].ts)) / 86400000 : 0;
-      let bestDay = null, bestPnl = -Infinity;
-      for (const [d, v] of byDay) if (v > bestPnl) { bestPnl = v; bestDay = d; }
-      const pnlExBest = nAll ? pnlAll - (bestPnl > 0 ? bestPnl : 0) : 0;
-      const b1 = band(0.50, 0.60), b2 = band(0.60, 0.70);
-      const blockers = [];
-      if (!(days >= 14 || nAll >= 5000)) blockers.push(`sample: ${days.toFixed(1)}d / ${nAll} rows (need >=14d or >=5000)`);
-      if (!(pnlExBest > 0)) blockers.push(`pnl ex-best-day ${pnlExBest.toFixed(2)} (regime-biased)`);
-      if (!b1.ok) blockers.push(`band 0.50-0.60: n=${b1.n} claimed=${b1.claimed} realized=${b1.realized} (need n>=20, realized>=claimed)`);
-      if (!b2.ok) blockers.push(`band 0.60-0.70: n=${b2.n} claimed=${b2.claimed} realized=${b2.realized} (need n>=20, realized>=claimed)`);
-      armGate = { strategy: 'all_no_markets', graded: nAll, days_span: Number(days.toFixed(1)), pnl: Number(pnlAll.toFixed(2)),
-        best_day: bestDay, best_day_pnl: bestPnl > -Infinity ? Number(bestPnl.toFixed(2)) : null,
-        pnl_ex_best_day: Number(pnlExBest.toFixed(2)), bands: { '0.50-0.60': b1, '0.60-0.70': b2 },
-        verdict: blockers.length ? 'HOLD' : 'READY', blockers,
-        fences_armed: { entry_floor: 0.50, window_concurrency_cap: 3 } };
-    } catch (e) { armGate = { error: String(e.message || e) }; }
     return json(res, {
       settled_rows: tot.n, shadow_rows: shadowN, live_rows: liveN,
       total_pnl: Number(tot.pnl.toFixed(2)),
@@ -3763,21 +3516,9 @@ if (p === '/api/alpha') {
         strategies: strats.filter(c => c.n >= 20).length,
         bands: bands.filter(c => c.n >= 20).length,
       },
-      arm_gate: armGate,
       pending_shadows: (CALIB.snapshot() || {}).pending_shadows_n || 0,
       note: 'cells with n>=20 are evidence-grade; cents_per_contract = expectancy; outcome=-1 (abandoned) excluded',
     });
-  }
-
-  if (p === '/api/no-lanes/exit' && method === 'POST') {
-    // Close an ALL NO MARKETS position
-    const b = await readBody(req);
-    const result = closeAllNoPosition(
-      b.position_id,
-      Number(b.exit_price),
-      b.exit_reason || 'manual'
-    );
-    return json(res, result, result.error ? 400 : 200);
   }
 
   // --- strategies
@@ -3867,9 +3608,9 @@ if (p === '/api/alpha') {
     const pages = Math.max(1, Math.ceil(total / per));
     const slice = all.slice((page - 1) * per, page * per);
     // total_pnl: exact aggregate over the ENTIRE lane book so the tape can do its
-    // math without paging through history. all_no trades (if any ever land here)
+    // math without paging through history. scanner trades (if any ever land here)
     // are EXCLUDED so book pnl + lanes pnl never double-counts.
-    return json(res, { page, pages, total, per_page: per, book, trades: slice, total_pnl: Number(all.filter((t) => t.strategy !== 'all_no_markets').reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)) });
+    return json(res, { page, pages, total, per_page: per, book, trades: slice, total_pnl: Number(all.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)) });
   }
 
   // --- monitoring panels data
@@ -3948,15 +3689,6 @@ if (p === '/api/alpha') {
       quality: t.bid_at_entry && t.ask_at_entry ? (t.entry_price - t.bid_at_entry) / (t.ask_at_entry - t.bid_at_entry) : 0
     })).slice(0, 50);
 
-    // 6. ALL NO heatmap data
-    const allNoBook = state.all_no.dry;
-    const allNoHeatmap = (allNoBook.positions || []).map(p => ({
-      tau: Math.max(0, (new Date(p.expiration || p.close_time || '').getTime() - Date.now()) / 1000),
-      fair: p.fair_at_entry || 0.5,
-      edge: p.edge_at_entry || 0,
-      qty: p.quantity || 1
-    })).filter(d => d.tau > 0);
-
     // 7. Settlement database - CF BRTI vs Coinbase spot at settlement
     const settlementData = (state.settlement_db || []).slice(-100).map(s => ({
       market_id: s.market_id,
@@ -3993,7 +3725,6 @@ if (p === '/api/alpha') {
       signal_attribution: signalAttribution,
       kelly_efficiency: kellyEfficiency,
       execution_quality: executionQuality,
-      all_no_heatmap: allNoHeatmap,
       settlement_db: settlementData,
       fill_quality_db: fillQualityData,
     });
@@ -4235,28 +3966,8 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled Rejection:', reason && reason.stack ? reason.stack : reason);
 });
 
-// Runtime config for ALL NO engine and lane improvements
-const ALL_NO_CONFIG = {
-  scan_interval_ms: 10000,        // scan cadence
-  max_concurrent: 24,             // book-wide cap (was 10 - it bound the WHOLE dry book, not just this lane; operator order 2026-11-08)
-  max_exposure_pct: 0.6,          // 60% max exposure (paper) - was 0.4
-  kelly_cap: 0.25,                // 25% Kelly cap
-  min_edge: 0.004,                // 0.4% minimum edge
-  min_vol: 0.0001,
-  max_gap: 0.01,
-  maker_only: true,
-  max_hold_pct: 0.75,             // exit at 75% lifetime
-  // (stop_loss_pct / take_profit_mult removed 2026-11-07 - OPERATOR LAW:
-  // fee-attached exits are forbidden; vestigial stop/tp config is dead.)
-  min_spread: 0.005,              // minimum spread
-  max_spread: 0.04,               // maximum spread
-  min_tau_sec: 30,                // minimum time to expiry
-  max_tau_sec: 3600,              // maximum time to expiry
-  min_confidence: 0.3,            // minimum confidence
-};
-
 // ---------------------------------------------------------------------------
-// CODE LAWS (2026-11-04 forensics) — deliberately NOT runtime-overridable.
+// CODE LAWS (2026-11-04 forensics) - deliberately NOT runtime-overridable.
 // ---------------------------------------------------------------------------
 // Claimed edge beyond this = model error, never opportunity. The Oct 26
 // runtime surgery that raised max_edge to 0.30 is exactly how 1,136 zero-win
@@ -4471,11 +4182,11 @@ async function runCertaintyPass() {
   ls.heartbeat = new Date().toISOString();
   ls.last_tick = ls.heartbeat;
   if (cfg.enabled !== true) { ls.skips++; ls.last_skip = 'lane disabled in config'; return; }
-  const book = state.all_no[state.mode];
+  const book = state.scanner_book[state.mode];
   if (!book) return;
   // CERTAINTY SETTLEMENT SELF-PUMP + CAP RELIEF (2026-11-12): the exit pump
-  // that settles this book (runAllNoExits) is gated on the all_no LANE; with
-  // that lane off (operator order 11-11), certainty rows zombied forever -
+  // that settles this book (runScannerExits) is now independent of every lane
+  // switch, but the self-pump below is still the fast path -
   // 4 corpses from expired 26NOV11 markets wedged the lane at max_concurrent
   // for ~40h and blocked every new entry. Two fences:
   //   1. SELF-PUMP: a resting row whose market closed >2min ago gets its real
@@ -4490,7 +4201,7 @@ async function runCertaintyPass() {
       const q = await quoteForTicker(p.market_id);
       if (q && (q.result === 'yes' || q.result === 'no')) {
         const won = q.result === (p.side === 'YES' ? 'yes' : 'no') ? 1 : 0;
-        const r = closeAllNoPosition(p.id, won, 'settled');
+        const r = closeScannerPosition(p.id, won, 'settled');
         if (r && r.ok) log('certainty_settled', { market_id: p.market_id, result: q.result, pnl: r.pnl, source: 'self-pump' });
       }
     } catch (e) { }
@@ -4554,23 +4265,38 @@ async function runCertaintyPass() {
     const re = certainty.buildCandidates({ q, spot: c.spot, tau, perSecVol: c.perSecVol, points: spot[c.asset] ? spot[c.asset].points : null }, cfg);
     const best = certainty.bestCandidate(re);
     if (!best || !best.ok) { ls.skips++; ls.last_skip = 're-verification refused: ' + (best ? best.reason : 'no candidate'); continue; }
-    // Certainty qty/fee must match the extremes-harvest $1.05 order cap
-    // (2026-11-14), not cfg.max_qty: booking caps quantity to
-    // floor($1.05/price) = 1 at $0.65-$0.99, and the old line booked a
-    // 2-contract entry fee on a 1-contract position.
-    const certQty = Math.max(1, Math.min(cfg.max_qty, Math.floor(CERTAINTY_ORDER_CAP_DOLLARS / Math.max(0.01, best.price))));
+    // C7 POLYWHALER CROSS-VENUE VETO (2026-11-27): the strongest lane also
+    // takes the strongest external check. Only a candidate that already passed
+    // certainty's own gates can be stopped here; a dead feed is fail-open.
+    const pwSig = polywhalerSignal(c.asset, best.side);
+    if (pwSig && pwSig.veto) { ls.skips++; ls.last_skip = pwSig.reason; continue; }
+    if (pwSig && pwSig.aligned && pwSig.strong) log('polywhaler_confirm', { lane: 'certainty', ticker: best.ticker, side: best.side, bias_usd: pwSig.bias_usd, n: pwSig.n });
+    // Certainty qty/fee are sized as a PERCENT of the shared bankroll
+    // (2026-11-27): 2.5% per order, floored at one contract and ceilinged at
+    // 5%. cfg.max_qty is only an absolute sanity clamp now, not the sizer.
+    const certQty = Math.max(1, Math.min(cfg.max_qty, Math.floor(certaintyOrderCap() / Math.max(0.01, best.price))));
+    const certCost = Number((certQty * best.price).toFixed(2));
+    const certOpenCost = book.positions
+      .filter(p => (p.strategy === 'certainty' || p.strategy === 'sniper') && p.status === 'resting')
+      .reduce((a, p) => a + (Number(p.cost) || 0), 0);
+    const certBudget = certaintyLaneBudget();
+    if (certOpenCost + certCost > certBudget) {
+      ls.skips++;
+      ls.last_skip = 'certainty lane budget $' + certBudget.toFixed(2) + ' (open $' + certOpenCost.toFixed(2) + ' + new $' + certCost.toFixed(2) + ')';
+      continue;
+    }
     const fee = Number((certQty * certainty.feePerContract(best.price, cfg.fee_rate)).toFixed(4));
     // SNIPER TIER (order #5): |z| >= 4 with <=150s left is not "probably
     // decided", it is OVER. Booked under its own strategy name so the ledger
     // can grade the decided tier separately from the |z|>=3 base tier.
     const isSniper = Math.abs(best.z) >= cfg.sniper_min_z && tau <= cfg.sniper_max_tau_sec;
     const strategy = isSniper ? 'sniper' : 'certainty';
-    const res = createAllNoEntry(best.ticker, best.price, certQty, best.prob, best.margin, 0, null, null, 1, q.close_time, {
+    const res = createScannerEntry(best.ticker, best.price, certQty, best.prob, best.margin, 0, null, null, 1, q.close_time, {
       strategy, side: best.side, spot_product: c.asset,
       strike: best.strike, sigma: c.perSecVol, fee_entry_override: fee,
     });
     if (res && res.ok) {
-      ls.last_edge = best.margin; // entries counted at the booking site (createAllNoEntry)
+      ls.last_edge = best.margin; // entries counted at the booking site (createScannerEntry)
       busy.add(best.ticker);
       log(isSniper ? 'sniper_entry' : 'certainty_entry', { market_id: best.ticker, side: best.side, px: best.price, prob: best.prob, margin: best.margin, tau: best.tau, z: best.z, fee: best.fee, asset: c.asset, feed_age_ms: ageMs });
     } else if (res && res.error) {
@@ -4609,6 +4335,52 @@ function hourGoodUtc() {
   return !hourBlockedUtc() && arr.includes(new Date().getUTCHours());
 }
 function hourBoostMult() { return hourGoodUtc() ? 1.5 : 1; }
+
+// ---------------------------------------------------------------------------
+// WINNING-BAND POLICY (2026-11-26) - mined from the retired ALL NO book before
+// it was deleted, then applied to EVERY lane that books through engineTick.
+// The archive's settled record was unambiguous:
+//   NO 0.55  n=460 wr 63%  +5.63c/ct      NO 0.65  n=421 wr 72%  +4.32c/ct
+//   NO 0.35  n=291 wr 54%  +9.95c/ct      NO 0.60-0.70 n=501 wr 68.9% +4.15c
+//   NO 0.90+ LOST -$4.44                  YES 0.65-0.90 LOST -$6.03
+//   NO 0.50 (exactly) LOST -$22.19        YES overall +3.52c/ct beat NO +2.19c
+// So: never pay under 50c, never touch 90c+, buy NO in 0.50-0.70 and YES in
+// 0.40-0.60, require a calibrated edge that clears the fee, and never stack
+// more than three positions on one asset+settlement window. Runtime override:
+// state.runtime.band_policy.enabled = false disables the band gate (the edge
+// and hour laws still bind).
+// ---------------------------------------------------------------------------
+const BAND_POLICY = Object.freeze({
+  entry_floor: 0.50,
+  no: { min: 0.50, max: 0.70 },
+  yes: { min: 0.40, max: 0.60 },
+  hard_ban_above: 0.90,
+  asset_window_cap: 3,
+  edge_floor: 0.04,        // calibrated edge bar outside proven hours
+  edge_floor_good: 0.03,   // proven hours already pay the fee with room
+});
+function bandPolicyEnabled() {
+  const bp = state.runtime && state.runtime.band_policy;
+  return !(bp && bp.enabled === false);
+}
+function bandPolicy(side, price) {
+  if (!bandPolicyEnabled()) return { ok: true };
+  const p = Number(price);
+  if (!Number.isFinite(p)) return { ok: false, reason: 'band: no price' };
+  if (p < BAND_POLICY.entry_floor) return { ok: false, reason: 'band: ' + p.toFixed(2) + ' below ' + BAND_POLICY.entry_floor.toFixed(2) + ' entry floor' };
+  if (p >= BAND_POLICY.hard_ban_above) return { ok: false, reason: 'band: ' + p.toFixed(2) + ' in 0.90+ dead zone' };
+  const s = String(side || '').toUpperCase();
+  if (s === 'NO' && (p < BAND_POLICY.no.min || p > BAND_POLICY.no.max)) {
+    return { ok: false, reason: 'band: NO ' + p.toFixed(2) + ' outside ' + BAND_POLICY.no.min + '-' + BAND_POLICY.no.max };
+  }
+  if (s === 'YES' && (p < BAND_POLICY.yes.min || p > BAND_POLICY.yes.max)) {
+    return { ok: false, reason: 'band: YES ' + p.toFixed(2) + ' outside ' + BAND_POLICY.yes.min + '-' + BAND_POLICY.yes.max };
+  }
+  return { ok: true };
+}
+function bandEdgeFloor() {
+  return hourGoodUtc() ? BAND_POLICY.edge_floor_good : BAND_POLICY.edge_floor;
+}
 
 // TAKER BAR (order #6): 5c -> 4c, runtime override state.runtime.taker_min_edge.
 function takerMinEdgeCfg() {
@@ -4685,7 +4457,7 @@ async function runLotteryPass() {
   st.last_scan_at = new Date().toISOString();
   if (st.enabled === false) { st.last_skip = 'disabled (operator toggle)'; return; }
   if (cfg.enabled !== true) { st.last_skip = 'disabled in config'; return; }
-  const book = state.all_no[state.mode];
+  const book = state.scanner_book[state.mode];
   if (!book) { st.last_skip = 'no book'; return; }
   if (book.balance < 5) { st.last_skip = 'book balance below $5 floor'; return; }
   // The trading-hours law blocks DRY entries in toxic hours for every entry
@@ -4772,7 +4544,7 @@ async function runLotteryPass() {
     const fee = certainty.feePerContract(price, certainty.FEE_RATE);
     const margin = Number((prob - price - fee).toFixed(4));
     if (margin < cfg.min_margin) continue;
-    const res = createAllNoEntry(c.ticker, price, 1, prob, margin, 0, null, null, 1, q.close_time, {
+    const res = createScannerEntry(c.ticker, price, 1, prob, margin, 0, null, null, 1, q.close_time, {
       strategy: 'lottery', side: 'NO', spot_product: c.asset,
       strike: q.strike, sigma: c.perSec, fee_entry_override: fee,
     });
@@ -4890,6 +4662,95 @@ async function runWhaleScan() {
 }
 
 // ---------------------------------------------------------------------------
+// C7 POLYWHALER CROSS-VENUE FLOW (2026-11-27)
+// ---------------------------------------------------------------------------
+// PolyWhaler publishes Polymarket's largest prints WITH the outcome, wallet and
+// trader-quality block. That is the confirmation signal Kalshi's public API
+// cannot give us: when informed money is lifting the same macro side our model
+// already likes, the lane may press; when it leans hard the other way, the lane
+// stands down. It is a VETO and a stack vote only - never an entry trigger and
+// never a sizer. The raw feed is cached for 5 minutes and folded once per scan;
+// a dead feed is fail-open (null signal), so it can never block a trade.
+function polywhalerCfg() {
+  return Object.assign({}, polywhaler.DEFAULTS, state.polywhaler || {});
+}
+function polywhalerFold() {
+  const st = state.polywhaler || {};
+  return st.last || polywhaler.cachedFold();
+}
+function polywhalerSignal(asset, side) {
+  if (!asset) return null;
+  const cfg = polywhalerCfg();
+  if (cfg.enabled === false) return null;
+  try { return polywhaler.signal(polywhalerFold(), asset, side, cfg); } catch (e) { return null; }
+}
+async function runPolywhalerScan(force) {
+  const st = state.polywhaler;
+  if (!st || st.enabled === false) return { ok: false, skipped: 'disabled' };
+  const cfg = polywhalerCfg();
+  let r;
+  try {
+    r = await polywhaler.refresh({
+      time: cfg.time, window_min: cfg.window_min, min_usd: cfg.min_usd,
+      veto_usd: cfg.veto_usd, min_trades: cfg.min_trades,
+      cache_ms: cfg.cache_ms, force: !!force,
+    });
+  } catch (e) {
+    r = { ok: false, error: String((e && e.message) || e), fold: null };
+  }
+  if (r && r.fold) {
+    st.last = {
+      at: r.fold.at, window_min: r.fold.window_min, min_usd: r.fold.min_usd,
+      n: r.fold.n, raw_n: r.fold.raw_n, assets: r.fold.assets,
+      top: (r.fold.top || []).slice(0, 10),
+    };
+    st.last_at = r.fold.at;
+  }
+  st.source = (r && r.source) || st.source || null;
+  st.error = (r && r.error) || null;
+  st.raw_n = (r && (r.raw_n || (r.fold && r.fold.raw_n))) || st.raw_n || 0;
+  if (r && (r.ok || r.fold)) {
+    log('polywhaler_scan', { n: st.last && st.last.n, source: st.source, cached: !!r.cached });
+    if (!r.cached) { try { save(); } catch (e) { } }
+  } else if (r && r.error) {
+    log('polywhaler_error', { error: r.error });
+  }
+  return r;
+}
+function polywhalerPublic() {
+  const st = state.polywhaler || {};
+  const fold = polywhalerFold();
+  const status = polywhaler.status();
+  const signals = {};
+  if (fold) {
+    for (const asset of Object.keys(fold.assets || {})) {
+      signals[asset] = {
+        YES: polywhaler.signal(fold, asset, 'YES', polywhalerCfg()),
+        NO: polywhaler.signal(fold, asset, 'NO', polywhalerCfg()),
+      };
+    }
+  }
+  return {
+    enabled: st.enabled !== false,
+    read_only: true,
+    config: {
+      time: st.time, window_min: st.window_min, min_usd: st.min_usd,
+      veto_usd: st.veto_usd, min_trades: st.min_trades,
+      cache_ms: st.cache_ms, scan_interval_ms: st.scan_interval_ms,
+    },
+    source: st.source || status.source,
+    last_at: st.last_at || status.at,
+    error: st.error || status.error,
+    raw_n: st.raw_n || status.raw_n,
+    n: fold ? fold.n : 0,
+    assets: fold ? fold.assets : {},
+    top: fold ? (fold.top || []).slice(0, 20) : [],
+    signals,
+    note: 'Read-only cross-venue confirmation/veto. Never an entry trigger or a sizer. Fail-open when the feed is unavailable.',
+  };
+}
+
+// ---------------------------------------------------------------------------
 // C2 WHALE-WAKE LEARN SWEEP (crowd brain spec 2026-11-16, §C2, learn stage
 // only). Prints settle SPOT-AT-CLOSE (Coinbase WS truth vs strike — the same
 // zero-API law as the shadow fast-settle; the whale scan only ever sees
@@ -5004,7 +4865,7 @@ function moodSupport(asset, horizon, side) {
   } catch (e) { return false; }
 }
 
-// Count the aligned sources for one prospective entry row (noBook row shape).
+// Count the aligned sources for one prospective entry row (scanner row shape).
 function stackSourcesFor(r) {
   const side = String(r.side || 'NO').toUpperCase();
   const asset = conviction.assetOf(r.market_id);
@@ -5020,10 +4881,11 @@ function stackSourcesFor(r) {
 
 
 
-// ASSET+WINDOW KEY for the all-no correlation cap: KXBTCD-26NOV1222-T70799.99
+// ASSET+WINDOW KEY for the correlation cap: KXBTCD-26NOV1222-T70799.99
 // -> "BTC|26NOV1222"; KXETH15M-26NOV122230-30 -> "ETH|26NOV122230". Barrier
 // ladders inside one window die together (worst shadow cluster: 8/8 lost,
 // -4.37 in a single KXBTCD hour) - the key the cluster analysis grouped by.
+// Retired ALL NO used it; every lane uses it now via BAND_POLICY.
 function noAssetWindow(marketId) {
   const m = /^KX(BTC|ETH|XRP|HYPE|SOL|DOGE)(?:D|15M|1H|4H)?-([0-9]{2}[A-Z]{3}[0-9]+)/i.exec(String(marketId || ''));
   if (!m) return null;
@@ -5061,7 +4923,7 @@ function spotAtClose(product, tsSec) {
 }
 // C3 CROWD-MOOD FEED (crowd brain 2026-11-16): every shadow the fast-settle
 // sweep and the zombie rescue grade also feeds the mood rings (K=5 per
-// (asset,horizon)). The noBook scan sweep and the harvester sweep settle
+// (asset,horizon)). The scanner sweep and the harvester sweep settle
 // stragglers by ticker only (no row context) — the boot backfill repairs any
 // ring drift at every restart. pnl uses the calibration.settleResult
 // convention (outcome ? 1-entry : -entry, fee-free).
@@ -5141,7 +5003,7 @@ async function zombieRescue(row, closeTs) {
 setInterval(() => { try { shadowFastSettle(); } catch (e) { } }, 30000);
 
 // HARVESTER ZOMBIE SWEEP (2026-11-11): harvester positions settle ONLY via
-// the noBook scan sweep, which sees a market's result only while it still
+// the scanner sweep, which sees a market's result only while it still
 // appears in status=open listings. Any market that finalizes during a scan
 // gap or server restart is never seen again - 16 paper positions from Nov
 // 10-11 sat "open" forever (tape: "filled 16 settled 0", EV/contract n/a).
@@ -5168,201 +5030,12 @@ async function harvesterSettleSweep() {
 }
 setInterval(() => { try { harvesterSettleSweep().catch(() => { }); } catch (e) { } }, 60000);
 
-async function runAllNoEngine() {
-  if (!state.no_lanes_enabled) return;
-  const noLs = laneState('all_no_markets');
-  // HARVESTER INDEPENDENCE (operator order 2026-11-08): the harvester is a
-  // quarantined paper book that RIDES this scan — it is not the all_no lane.
-  // When the maker-kill sweep (or the operator) stops all_no, the scan must
-  // still feed the harvester and the shadow grid; "bids 0 forever" was the
-  // silent failure mode (tape: HARVEST ... bids 0 ... EV/contract ?).
-  // all_no ENTRIES below still obey the lane's own switch.
-  const harvOn = !!(state.harvester && state.harvester.enabled !== false);
-  const laneOn = !!(noLs && noLs.running);
-  // SHADOW-ONLY SCAN (operator order 2026-11-10 "spank"): a stopped all_no
-  // lane no longer blinds the evidence machine. The old law of this line
-  // (!laneOn && !harvOn -> return) meant a stopped lane starved the shadow
-  // grid to zero - the one ledger that could re-earn its right to run. The
-  // scan now ALWAYS runs; a stopped lane contributes ZERO orders and ZERO
-  // bookings (the entry loop below still obeys laneOn) - only shadow rows.
-  // ls.running is never written here; the operator's button stays absolute.
-  if (laneOn) {
-    noLs.heartbeat = new Date().toISOString(); // scanner-alive truth every pass
-    noLs.last_tick = noLs.heartbeat;           // /api/strategies prefers last_tick - keep it fresh (certainty pass does the same)
-    laneState('anti_model').heartbeat = noLs.heartbeat; // fade lane rides the same scan
-  }
-  
-  // Operator runtime config wins over code defaults.
-  const cfg = Object.assign({}, ALL_NO_CONFIG, state.runtime.all_no || {});
-  
-  const rows = await noBook();
-  // Honest lane verdict EVERY pass (2026-11-14): the skip used to be written
-  // only on empty scans, so a stale persisted skip (worst case the old
-  // engineTick 'no series' lie) could sit on the lane card indefinitely while
-  // maker bids were actually resting. The card now always names what the last
-  // pass did.
-  if (noLs && laneOn) noLs.last_skip = rows.length
-    ? 'scan pass: ' + rows.length + ' candidate' + (rows.length > 1 ? 's' : '') + ' -> maker bids'
-    : 'scan pass: no candidates met the NO gates';
-  // THE HARVESTER rides the same scan: resting maker bids wherever the
-  // empirical ledger pays (>= 6c edge, n>=50 proof). Paper only.
-  try { if (harvOn) HARVEST.run(rows); } catch (e) { }
-  if (!laneOn) {
-    // SHADOW-ONLY MODE: every row that passed ALL entry gates becomes a free
-    // shadow - exactly the entries a running lane would have made. The 10-min
-    // per-ticker dedupe inside shadowOpen bounds repetition; nothing books,
-    // nothing posts, nothing orders.
-    try {
-      let shadowed = 0;
-      for (const r of rows) {
-        const ok = CALIB.shadowOpen({ ticker: r.market_id, side: r.side || 'NO', strategy: 'all_no_markets',
-          claimed: r.fair, price: r.limit_entry,
-          sigma: r.sigma != null ? r.sigma : null, tau: r.tau != null ? r.tau : null,
-          strike: r.strike != null ? r.strike : null, spot: (r.spot_product && spot[r.spot_product] && spot[r.spot_product].price) || null,
-          gate: CALIB.gate({ ticker: r.market_id, side: r.side || 'NO', strategy: 'all_no_markets', claimed: r.fair, price: r.limit_entry, minEdge: 0.05 }) });
-        if (ok) shadowed++;
-      }
-      if (shadowed > 0) log('shadow_only_scan', { lane: 'all_no_markets', candidates: rows.length, shadowed });
-    } catch (e) { }
-    return; // all_no entries obey their own lane switch; evidence already rode
-  }
-  const book = state.all_no[state.mode];
-  if (!book || book.balance < 5) { noLs.last_skip = 'book balance below $5 floor'; return; }
-  
-  // Portfolio heat check
-  const exposure = book.positions.reduce((a, p) => a + p.cost, 0);
-  if (exposure > book.balance * cfg.max_exposure_pct) { noLs.last_skip = 'portfolio heat limit'; return; }
-  if (book.positions.length >= cfg.max_concurrent) { noLs.last_skip = 'max concurrent positions'; return; }
-  
-  for (const r of rows) {
-    // TRADING-HOURS LAW (2026-11-08): toxic-hour entries refused (detective
-    // own-db: 21Z/23Z negative cells). Scan/shadow evidence above continues.
-    if (hourBlockedUtc()) { noLs.skips++; noLs.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; break; }
-    if (r.edge < cfg.min_edge) continue;
-    // THE VACCINE, second door: rows only exist if the calibration gate
-    // passed at scan time, but a market can finalize between scan and here —
-    // re-verify the gate against the current bucket record.
-    if (!r.calib || r.calib.ok !== true) continue;
-    // LIFETIME MARKET CAP (CODE LAW): a market is enterable at most
-    // MAX_MARKET_ENTRIES times, ever, across every path. Oct 26's 1,136
-    // entries on one strike are why this exists.
-    if (marketEntryCount(r.market_id) >= MAX_MARKET_ENTRIES) {
-      noLs.last_skip = 'lifetime cap: ' + r.market_id + ' already entered ' + MAX_MARKET_ENTRIES + 'x';
-      continue;
-    }
-    if (r.kelly <= 0) continue;
-    if (r.confidence < (cfg.min_confidence != null ? cfg.min_confidence : 0.3)) continue;
-    if (r.one_sided !== true && (r.spread < (cfg.min_spread != null ? cfg.min_spread : 0) || r.spread > (cfg.max_spread != null ? cfg.max_spread : 0.05))) continue;
-    if (r.tau < (cfg.min_tau_sec != null ? cfg.min_tau_sec : 30) || r.tau > (cfg.max_tau_sec != null ? cfg.max_tau_sec : 3600)) continue;
-    // Probability floor + price cap (defense in depth; noBook already filters).
-    // YES-TWIN rows use their own cap (max_yes_price).
-    if (r.fair < (cfg.min_fair != null ? cfg.min_fair : 0.65)) continue;
-    if (r.fair > (cfg.max_fair != null ? cfg.max_fair : 9.99)) continue; // confidence ceiling (off in the lab)
-    const sideCap = r.side === 'YES' ? (cfg.max_yes_price != null ? cfg.max_yes_price : (cfg.max_no_price != null ? cfg.max_no_price : 0.35)) : (cfg.max_no_price != null ? cfg.max_no_price : 0.35);
-    if (r.limit_entry > sideCap) continue;
-    // ANTI-STACK: one position per market - UNLESS the Conviction Press has
-    // verified this bucket's win rate from settled trades (then a second add
-    // and bigger size are earned, never assumed).
-    const press = conviction.pressLevel(
-      conviction.grade((state.all_no[state.mode].closed_trades || []).concat(state.dry.closed || [])),
-      r.market_id, r.limit_entry
-    );
-    // C6 CONVICTION STACKING (crowd brain 2026-11-16): >= 3 independent crowd-
-    // brain sources aligned on THIS candidate lift the press ladder. The lift
-    // survives only while the stacked scoreboard keeps pace (auto-revert at
-    // 100 stacked settles, checked in closeAllNoPosition).
-    const stackSrc = stackSourcesFor(r);
-    const stackGate = conviction.stackAllowed(state.stack);
-    let effLevel = press.level;
-    if (stackSrc.length >= 3 && stackGate.ok) {
-      effLevel = conviction.stackedPressLevel(press, stackSrc); // never > 2, never < press
-    }
-    const stacked = effLevel > press.level;
-    if (stacked) {
-      const ls2 = laneState('all_no_markets');
-      if (ls2) ls2.last_stack = { market_id: r.market_id, sources: stackSrc,
-        count: stackSrc.length, level: effLevel, base_level: press.level, at: new Date().toISOString() };
-      log('conviction_stack', { market_id: r.market_id, sources: stackSrc, count: stackSrc.length,
-        level: effLevel, base_level: press.level });
-    }
-    const sameMarket = book.positions.filter(p => p.market_id === r.market_id).length;
-    const maxSame = effLevel >= 2 ? 2 : 1;
-    if (sameMarket >= maxSame) continue;
-    // CLUSTER CAP: correlated same-round entries die together (evidence: four
-    // stop-losses in one :15 round). At most 2 positions share an expiration.
-    const sameRound = book.positions.filter(p => p.expiration === r.expiration).length;
-    if (sameRound >= 2) continue;
-    // ENTRY FLOOR LAW (2026-11-13, shadow-ledger evidence): 1,408 graded
-    // all_no shadows - entries below 0.50 bled -11.24 (the 0.40-0.50 band
-    // alone: -10.36, claimed 0.559 vs realized 0.403 - the model's cheap-NO
-    // love is the lie). The money is 0.50-0.70 (+30.49). Hard floor: config
-    // may raise it, never lower it. Shadows keep recording every band.
-    const entryFloor = Math.max(0.50, Number.isFinite(Number(cfg.entry_floor)) ? Number(cfg.entry_floor) : 0.50);
-    if (r.limit_entry < entryFloor) {
-      noLs.skips++; noLs.last_skip = 'entry floor ' + entryFloor.toFixed(2) + ': sub-floor band is -EV (shadow ledger)';
-      continue;
-    }
-    // WINDOW CORRELATION CAP (2026-11-13): at most this many live rows share
-    // one asset+window (UTC hour or 15m round), regardless of expirations -
-    // a BTC dump must not take a whole barrier ladder off the book at once.
-    const awKey = noAssetWindow(r.market_id);
-    if (awKey) {
-      const wCap = Number(cfg.window_concurrency_cap) > 0 ? Number(cfg.window_concurrency_cap) : 3;
-      const inWindow = book.positions.reduce((a, p) => a + (noAssetWindow(p.market_id) === awKey ? 1 : 0), 0);
-      if (inWindow >= wCap) {
-        noLs.skips++; noLs.last_skip = 'window cap ' + wCap + ': ' + awKey;
-        continue;
-      }
-    }
-    if (press.level > 1) {
-      log('conviction_press', { market_id: r.market_id, level: press.level, n: press.n, win_rate: Number((press.winRate || 0).toFixed(3)) });
-    }
-
-    // Use pre-calculated values from noBook
-    const entry = r.limit_entry; // maker at bid
-    // Conviction Press earns bigger size only from settled-trade evidence;
-    // C6 stacking may LIFT that level when independent sources align — the
-    // per-order cap clamp right below is the absolute law either way.
-    let qty = Math.floor(r.qty * effLevel);
-    // OPERATOR ORDER 2026-11-04: final clamp - press scaling may not lift any
-    // order above the $0.50 cap. No contract fits -> skip, never force qty=1.
-    qty = Math.min(qty, Math.floor(effectiveClip() / Math.max(0.01, entry)));
-    if (qty < 1) continue;
-    
-    const cost = qty * entry;
-    if (cost > book.balance) continue;
-    
-    const stackTag = stacked ? { sources: stackSrc, count: stackSrc.length,
-      level: effLevel, base_level: press.level, at: new Date().toISOString() } : null;
-    if (state.runtime.all_no && state.runtime.all_no.simulate_fills === false) {
-      await createAllNoEntry(r.market_id, entry, qty, r.fair, r.edge, r.kelly,
-        r.stop, r.take_profit, r.confidence, r.expiration,
-        { strike: r.strike, sigma: r.sigma, spot_product: r.spot_product, side: r.side, stack: stackTag });
-    } else {
-      // THE LAB NO LONGER BOOKS ITS OWN WISHES. Register a maker intent; only a
-      // real print at/below our bid inside the TTL turns it into a position.
-      if (state.safe_mode) { log('control', { action: 'entry_blocked', reason: 'safe_mode' }); return; }
-      FILLSIM.intent({
-        ticker: r.market_id, side: r.side || 'NO', bid: entry, qty: qty,
-        ttl_ms: (cfg.fill_ttl_sec || 45) * 1000,
-        book: { market_id: r.market_id, entry, qty, fair: r.fair, edge: r.edge, kelly: r.kelly,
-          stop: r.stop, take_profit: r.take_profit, confidence: r.confidence,
-          expiration: r.expiration, extra: { strike: r.strike, sigma: r.sigma, spot_product: r.spot_product, side: r.side, stack: stackTag } },
-      });
-    }
-    
-    // C6: proven crowd-brain cells (armed savant cells) may widen the lane
-    // ceiling by at most +2 slots — the per-order caps never move.
-    const stackSlotAdd = (((SAVANT.snapshot().cells || {}).ready) || []).some((c) => c && c.armed) ? 2 : 0;
-    if (book.positions.length >= cfg.max_concurrent + stackSlotAdd) break;
-  }
-}
-
-async function runAllNoExits() {
-  if (!state.no_lanes_enabled) return;
-  const noLs = laneState('all_no_markets');
-  if (!noLs || !noLs.running) return;
-  const book = state.all_no[state.mode];
+// Settle every open scanner-book position (certainty / sniper / lottery).
+// Independent of any lane switch: once a position is booked, its settlement is
+// a fact that must be recorded. The certainty lane keeps its own self-pump;
+// this is the shared safety net.
+async function runScannerExits() {
+  const book = state.scanner_book[state.mode];
   if (!book) return;
   
   for (const pos of book.positions) {
@@ -5375,14 +5048,14 @@ async function runAllNoExits() {
     // position zombied forever once the market finalized (no_bid == null).
     if (q && (q.result === 'yes' || q.result === 'no')) {
       const settled = q.result === (pos.side === 'YES' ? 'yes' : 'no') ? 1 : 0;
-      const result = closeAllNoPosition(pos.id, settled, 'settled');
-      if (result.ok) log('all_no_settled', { market_id: pos.market_id, result: q.result, pnl: result.pnl });
+      const result = closeScannerPosition(pos.id, settled, 'settled');
+      if (result.ok) log('scanner_settled', { market_id: pos.market_id, result: q.result, pnl: result.pnl });
       continue;
     }
     if (q && (q.status === 'finalized' || q.status === 'settled')) {
       // NO FABRICATED ZEROES (2026-11-04 surgery): finalized-without-result is
       // NOT a $0 settlement. Park it; the real result settles it truthfully.
-      noLs.skips++; noLs.last_skip = 'finalized, awaiting result (not settling at 0)';
+      log('scanner_finalized_awaiting_result', { market_id: pos.market_id });
       continue;
     }
     const mark = q ? (pos.side === 'YES' ? q.yes_bid : q.no_bid) : null;
@@ -5393,9 +5066,9 @@ async function runAllNoExits() {
     // the next tick.
     if (holdRule.forcedExitDue(pos.opened_at, Date.now())) {
       if (holdRule.forcedExitPriceOk(mark, pos.entry_price)) {
-        log('hold_rule_forced_exit', { strategy: 'all_no', market: pos.market_id, bid: mark, entry: pos.entry_price, opened: pos.opened_at });
-        const result = closeAllNoPosition(pos.id, mark, 'hold_rule_30d');
-        if (result.ok) log('all_no_exit', { market_id: pos.market_id, reason: 'hold_rule_30d', pnl: result.pnl });
+        log('hold_rule_forced_exit', { strategy: pos.strategy, market: pos.market_id, bid: mark, entry: pos.entry_price, opened: pos.opened_at });
+        const result = closeScannerPosition(pos.id, mark, 'hold_rule_30d');
+        if (result.ok) log('scanner_exit', { market_id: pos.market_id, reason: 'hold_rule_30d', pnl: result.pnl });
       } else {
         pos.hold_rule_waiting = { since: pos.hold_rule_waiting ? pos.hold_rule_waiting.since : new Date().toISOString(), bid: mark, entry: pos.entry_price };
       }
@@ -5412,9 +5085,9 @@ async function runAllNoExits() {
     // 2026-11-04 OPERATOR ORDER: NO STOP LOSSES, NO TIME-DECAY EXIT (paper
     // mirrors LIVE). Every all-no position rides to settlement.
     if (shouldExit) {
-      const result = closeAllNoPosition(pos.id, exitPrice, exitReason);
+      const result = closeScannerPosition(pos.id, exitPrice, exitReason);
       if (result.ok) {
-        log('all_no_exit', { market_id: pos.market_id, reason: exitReason, pnl: result.pnl });
+        log('scanner_exit', { market_id: pos.market_id, reason: exitReason, pnl: result.pnl });
       }
     }
   }
@@ -5804,20 +5477,8 @@ async function boot() {
     try { rememberTitles(LANES); broadcast('snapshot', 'tick'); sseMessage({ e: 'tick', at: new Date().toISOString(), spot_btc: spot['BTC-USD'].price }); } catch (e) { }
   }, 3000);
 
-  // ALL NO engine - entries every 20s (was 10s: under shared-IP 429 saturation
-  // the doubled pass rate bought nothing and burned the public /markets budget;
-  // exits run on their own 5s clock and are local-book only), every 5s for exits
-  // OOM LAW (2026-11-07): busy-flag + clamp - a pass may never overlap-pile
-  // (the LIVE twin died at 4GB heap from an undefined interval + outage hangs;
-  // Mirror read a safe constant, but the guard is cheap insurance).
-  let allNoPassInFlight = false;
-  setInterval(() => {
-    if (allNoPassInFlight) return;
-    allNoPassInFlight = true;
-    Promise.resolve(runAllNoEngine()).catch(() => { }).finally(() => { allNoPassInFlight = false; });
-  }, Math.max(2000, Number(ALL_NO_CONFIG.scan_interval_ms) || 20000));
-setInterval(() => { try { makerKillSweep(); } catch (e) { } }, 30000);
-  setInterval(runAllNoExits, 5000);
+  // Scanner book settlement safety net (certainty / sniper / lottery).
+  setInterval(runScannerExits, 5000);
   // THE CERTAINTY LANE scans on its own clock (the window is only minutes
   // wide) and NEVER posts a real order in the lab - it is paper only.
   setInterval(() => { runCertaintyPass().catch(() => { }); }, 5000);
@@ -5842,6 +5503,16 @@ setInterval(() => { try { makerKillSweep(); } catch (e) { } }, 30000);
     whaleInFlight = true;
     Promise.resolve(runWhaleScan()).catch(() => { }).finally(() => { whaleInFlight = false; });
   }, 60000);
+  // C7 POLYWHALER (2026-11-27): one fold every 5 minutes, never per tick. The
+  // module cache and the backoff fence mean a rate-limited feed costs nothing.
+  let polywhalerInFlight = false;
+  const runPolywhaler = () => {
+    if (polywhalerInFlight) return;
+    polywhalerInFlight = true;
+    Promise.resolve(runPolywhalerScan(false)).catch(() => { }).finally(() => { polywhalerInFlight = false; });
+  };
+  setInterval(runPolywhaler, Math.max(60000, Number((state.polywhaler || {}).scan_interval_ms) || 300000));
+  setTimeout(runPolywhaler, 15000);
 
   // CROWD BRAIN CLOCKS (2026-11-16, spec §C2/§C4/§C5): learn sweeps settle and
   // re-fold on their own cadence — never inside a scan pass, never blocking a
@@ -5917,4 +5588,4 @@ if (require.main === module) {
     process.exit(1);
   });
 }
-module.exports = { handle, snapshotPayload, dryAccountPayload, cards, state, engineTick, pollSpot, noBook, dryBookPayload, openDryPosition, closeDryPosition, markDryPositions };
+module.exports = { handle, snapshotPayload, dryAccountPayload, cards, state, engineTick, pollSpot, runScannerExits, dryBookPayload, openDryPosition, closeDryPosition, markDryPositions };

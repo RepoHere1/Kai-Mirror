@@ -35,7 +35,7 @@ real money. Evidence earned here is the only path to live promotion
 | `hold_rule.js` | Hold-window rules (allowed exit reasons) |
 | `detective.js` | Always-on edge miner (own db + Kalshi/Polymarket/Manifold), walk-forward verified, NEVER trades |
 | `backtest.js` + `strategies/` | Historical backtester (candle-cached, batch-budgeted) |
-| `dry-home.html`, `chart.umd.min.js`, `static/` | Dashboard (10 lane cards incl. certainty) |
+| `dry-home.html`, `chart.umd.min.js`, `static/` | Dashboard (9 lane cards incl. certainty) |
 | `ops/kctl.ps1`, `ops/watchdog.ps1`, `ops/watchdog_keepalive.ps1` | Process control |
 | `tools/` | Operational probes + `check-server.js` (end-to-end verifier) |
 
@@ -58,8 +58,9 @@ node backtest.js summary
 
 ## API highlights
 
-`/api/health` · `/api/strategies` (10 lanes) · `/api/certainty` ·
-`/api/detective` (edge-miner findings) · `/api/no-lanes/book`
+`/api/health` · `/api/strategies` (9 lanes) · `/api/certainty` ·
+`/api/detective` (edge-miner findings) · `/api/scanner-book` ·
+`/api/polywhaler` (cross-venue whale flow — see `docs/POLYWHALER.md`)
 
 ## Tests
 
@@ -103,7 +104,20 @@ Every filter names its skip reason (`state.lanes.anti_model.last_skip`). Each
 entry is double-booked: a dry position (real settlement P&L) AND a shadow row
 (strategy `anti_model`) — so `/api/shadow` grades the idea by its own settled
 rows. If the fade prints, the operator was right; if fees eat it, the numbers
-say so. Config: `state.runtime.all_no.anti_model`.
+say so. The lane's config namespace was retired with all_no; the doctrine is
+preserved here for revival.
+
+## Cross-venue whale flow — PolyWhaler (2026-11-27)
+
+PolyWhaler publishes Polymarket's largest prints WITH the outcome, wallet and a
+trader-quality block (`smartMoneyScore`, `winRate`, `isConfirmedInsider`) — the
+confirmation signal Kalshi's public API cannot give us. It is wired as a
+**veto/confirm only**, never an entry trigger or a sizer, and is fail-open when
+the feed is down. One fold every 5 minutes (`state.polywhaler`), consumed at the
+lane entry and at the certainty/scanner booking site. Surface: `GET
+/api/polywhaler`, `POST /api/polywhaler/refresh`, `POST /api/polywhaler/toggle`.
+An MCP server (`tools/polywhaler-mcp.js`) exposes the same data to MCP clients.
+Full usage, config and MCP registration snippets: **`docs/POLYWHALER.md`**.
 
 ## Hygiene law (2026-11-07)
 
@@ -119,7 +133,8 @@ Evidence-based, from the dry book's own ledgers:
 1. **Vaccine on EVERY lane**: per-asset lanes used to trade the brain's claimed
    fair alone. Now every entry requires the calibration-adjusted probability to
    beat the bid by 3c+ (clears fees). Refused candidates still shadow-open so
-   buckets keep learning. Same law all_no and the harvester already obeyed.
+   buckets keep learning. Same law the certainty/scanner lanes and the harvester
+   already obey.
 2. **Fair ceiling 0.85 (code law)**: entry-fair 0.85+ is the -\.61 hole
    (n=1983). The 0.65-0.85 window is the profitable zone (70-75% win).
 3. **Taker fallback**: when spread <= 2c and the vaccine-adjusted edge clears
