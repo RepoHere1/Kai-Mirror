@@ -22,8 +22,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   console.log(JSON.stringify({ mode: h.mode, dry_balance: h.dry_balance, live_key: h.credentials.live_key, llm: h.hosts.llm }));
   check('server up, DRY mode', h.mode === 'dry', 'mode=' + h.mode);
   const st0 = (await j('/api/accounts')).d.accounts.dry;
-  check('dry lanes baseline is $305', Number(st0.books && st0.books.lanes && st0.books.lanes.starting) === 305, '$' + (st0.books && st0.books.lanes && st0.books.lanes.starting) + ' lanes baseline');
-  check('DRY account starting = lanes + scanner', Number(st0.starting_balance) === Number(((st0.books.lanes.starting || 0) + (st0.books.scanner.starting || 0)).toFixed(2)), '$' + st0.starting_balance + ' = $' + st0.books.lanes.starting + ' + $' + st0.books.scanner.starting);
+  check('DRY baseline is $305 (closed-balance accounting)', Number(st0.starting_balance) === 305, '$' + st0.starting_balance + ' baseline, cash now $' + st0.cash);
+  check('DRY cash is the CLOSED balance only (no 305+250)', Number(st0.cash) === Number((305 + (st0.books.lanes.realized || 0) + (st0.books.scanner.realized || 0)).toFixed(2)), '$' + st0.cash + ' cash');
   check('server ledger is present', !!(st0.ledger && typeof st0.ledger.trades === 'number'), 'ledger trades=' + (st0.ledger && st0.ledger.trades) + ' seq=' + (st0.ledger && st0.ledger.seq));
 
   console.log('\n=== 2. provenance (where the numbers come from) ===');

@@ -1659,10 +1659,13 @@ function scannerDeployed() {
 }
 function combinedCash() { return Number((dryCash() + scannerCash()).toFixed(4)); }
 function dryBankrollEquity() {
+  // SIZING BANKROLL (2026-11-28): the CLOSED balance plus the mark of what is
+  // still open - never the old 305+250 union of two starting capitals, which
+  // inflated every %-sized order by ~1.8x (the "555 matter").
   let mtm = 0;
   for (const p of state.dry.positions) mtm += (p.mark != null ? Number(p.qty) * Number(p.mark) : Number(p.cost) || 0);
   for (const p of ((scannerBook() && scannerBook().positions) || [])) mtm += (p.mark != null ? Number(p.qty) * Number(p.mark) : Number(p.cost) || 0);
-  return Number((combinedCash() + mtm).toFixed(4));
+  return Number((closedBalance() + mtm).toFixed(4));
 }
 function certaintyOrderCap() {
   const rt = (state.runtime && state.runtime.certainty) || {};
@@ -1717,6 +1720,20 @@ function deployed() {
 }
 function dryRealized() {
   return state.dry.closed.reduce((a, t) => a + (t.pnl || 0), 0);
+}
+// CLOSED BALANCE (operator order 2026-11-28: "make bal be closed balance only").
+// The headline balance is the SETTLED money: the DRY book's declared start plus
+// every CLOSED trade's P&L across both books (lane + scanner). It never sums two
+// starting capitals - that is exactly where the phantom $305+$250=$555 came from -
+// never subtracts cash tied up in still-open positions, and never marks to market.
+// Open positions live in `equity` (cash + mark) and `exposure`, never in `cash`.
+function closedBalance() {
+  return Number(((Number(state.dry.starting_balance) || 0) + dryRealized() + scannerRealized()).toFixed(4));
+}
+function openMark(positions) {
+  let m = 0;
+  for (const p of (positions || [])) m += (p.mark != null ? Number(p.qty) * Number(p.mark) : Number(p.cost) || 0);
+  return m;
 }
 // Real Kalshi cash, read straight from the /portfolio/balance payload when it
 // has loaded. Returns null when the balance call is rate-limited/absent so the
@@ -1831,10 +1848,12 @@ function ledgerStats() {
       lanes: { trades: (dry.closed || []).length, pnl: Number(dryRealized().toFixed(2)), cash: Number(dryCash().toFixed(2)), starting: Number(dry.starting_balance || 0), open: dryOpen },
       scanner: { trades: scannerClosed().length, pnl: Number(scannerRealized().toFixed(2)), cash: Number(scannerCash().toFixed(2)), starting: Number(sb.starting_balance || 0), open: sbOpen },
     },
-    cash: Number((dryCash() + scannerCash()).toFixed(2)),
-    equity: Number((dryEquity() + scannerCash()).toFixed(2)),
+    // CLOSED BALANCE ONLY (2026-11-28): settled money - start + closed P&L across
+    // both books. No union of two capitals, no deployed-cash subtraction, no MTM.
+    cash: Number(closedBalance().toFixed(2)),
+    equity: Number((closedBalance() + openMark(dry.positions) + openMark(sb.positions || [])).toFixed(2)),
     exposure: Number((deployed() + (sb.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0)).toFixed(2)),
-    starting_balance: Number((Number(dry.starting_balance || 0) + Number(sb.starting_balance || 0)).toFixed(2)),
+    starting_balance: Number((Number(dry.starting_balance || 0)).toFixed(2)),
     open_positions: dryOpen + sbOpen,
     last_trade: last ? {
       id: last.id || null, market_id: last.market_id || null, strategy: last.strategy || null,
@@ -1859,17 +1878,18 @@ function dryAccountPayload() {
   const dry = state.dry || {};
   const sb = scannerBook() || {};
   const sbCost = (sb.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0);
-  const combinedStart = Number(dry.starting_balance || 0) + Number(sb.starting_balance || 0);
-  const combinedCash = dryCash() + scannerCash();
+  const start = Number(dry.starting_balance || 0);
+  const closedCash = closedBalance();
   return {
     book: 'dry',
     label: 'DRY account - paper money',
-    starting_balance: Number(combinedStart.toFixed(2)),
+    starting_balance: Number(start.toFixed(2)),
     baseline: dry.baseline,
-    cash: Number(combinedCash.toFixed(2)),
-    equity: Number((dryEquity() + scannerCash()).toFixed(4)),
+    // CLOSED BALANCE ONLY (2026-11-28): start + closed P&L (both books). No 555.
+    cash: Number(closedCash.toFixed(2)),
+    equity: Number((closedCash + openMark(dry.positions) + openMark(sb.positions || [])).toFixed(4)),
     realized: Number((dryRealized() + scannerRealized()).toFixed(2)),
-    total_pnl: Number((dryEquity() + scannerCash() - combinedStart).toFixed(2)),
+    total_pnl: Number((closedCash - start).toFixed(2)),
     exposure: Number((deployed() + sbCost).toFixed(2)),
     open_positions: (dry.positions || []).length + (sb.positions || []).length,
     closed_trades: closed.length,
@@ -2846,13 +2866,17 @@ function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edg
   // already decided", with the identical loss bound of one entry cost:
   //   certainty - |z|>=3 near expiry (base lane)
   //   sniper    - |z|>=4, <=150s left (the decided tier)
-  //   lottery   - >=5sigma far rungs, NO at 0.95-0.985 (order #3)
+  //   lottery   - far rungs, NO 0.70-0.90, vaccine-gated (order #3, repaired 2026-11-28)
   // Everything else stays under the $0.50 data-buy cap, unchanged.
   // certainty/sniper size as a PERCENT of the shared bankroll (2026-11-27);
   // lottery stays a one-contract lottery ticket at the $1.05 extremes cap.
-  const cap = (x.strategy === 'certainty' || x.strategy === 'sniper')
+  // certainty / sniper / lottery are the extremes family: size as a PERCENT of
+  // the shared bankroll (2026-11-27 certainty, 2026-11-28 lottery) so a
+  // high-win-rate rung pays real money instead of one contract. Everything else
+  // stays on the $0.50 data-buy clip.
+  const cap = (x.strategy === 'certainty' || x.strategy === 'sniper' || x.strategy === 'lottery')
     ? certaintyOrderCap()
-    : (x.strategy === 'lottery' ? Math.max(effectiveClip(), CERTAINTY_ORDER_CAP_DOLLARS) : effectiveClip());
+    : effectiveClip();
   const cappedQty = Math.floor(cap / Math.max(0.01, entry_price));
   if (cappedQty < 1) {
     return { error: 'Entry refused: price $' + entry_price.toFixed(2) + ' > order cap $' + cap.toFixed(2) + ' (no contract fits)' };
@@ -4409,34 +4433,54 @@ let CERTAINTY_Z_SURVIVORS = [];
 // via POST /api/lottery/toggle - the operator button law is untouched.
 // ---------------------------------------------------------------------------
 const LOTTERY_COINS = [
-  { asset: 'BTC-USD', series: 'KXBTCD' },
-  { asset: 'ETH-USD', series: 'KXETHD' },
-  { asset: 'XRP-USD', series: 'KXXRPD' },
-  { asset: 'HYPE-USD', series: 'KXHYPE' },   // hourly ladder, far rungs included
+  // gateStrategy aligns the CALIB bucket with the horizon the settled evidence
+  // actually lives in: the 15m boards carry '15M' in the ticker (native horizon
+  // '15m', where almost every settled NO zone lives); the daily/hourly ladders
+  // need the lane-name hint so they land in the same bucket the lane that trades
+  // them already fills (a bare 'lottery' hint -> horizon 'other' -> cold -> the
+  // vaccine would refuse everything).
+  { asset: 'BTC-USD', series: 'KXBTC15M', gateStrategy: 'btc_updown' },
+  { asset: 'ETH-USD', series: 'KXETH15M', gateStrategy: 'eth_updown' },
+  { asset: 'XRP-USD', series: 'KXXRP15M', gateStrategy: 'xrp_updown' },
+  { asset: 'HYPE-USD', series: 'KXHYPE15M', gateStrategy: 'hyperliquid_updown' },
+  { asset: 'BTC-USD', series: 'KXBTCD', gateStrategy: 'btc_1h_updown' },
+  { asset: 'ETH-USD', series: 'KXETHD', gateStrategy: 'eth_1h_updown' },
+  { asset: 'XRP-USD', series: 'KXXRPD', gateStrategy: 'xrp_1h_updown' },
+  { asset: 'HYPE-USD', series: 'KXHYPE', gateStrategy: 'hyperliquid_1h_updown' },
 ];
 const LOTTERY_DEFAULTS = {
   enabled: true,             // operator ordered the lane ON (order #3)
-  min_z: 5.0,                // strike >= 5 pessimistic sigmas away
-  price_min: 0.95,           // the band the order named: NO at 0.97-0.99 asks;
-  price_max: 0.985,          // 0.95 floor keeps a real margin after the 1c fee
-  min_margin: 0.01,          // p - price - fee must still clear 1c
+  min_z: 0.5,                // SIGMA and PRICE are INVERSE: a >=2-sigma rung is
+                             // ~0.95+ NO (the overweight zone). To trade the
+                             // empirically-positive 0.70-0.90 NO band the lane
+                             // only needs "not near-money" (>=0.5 sigma); the
+                             // VACCINE (price-zone expectancy) is the real gate.
+  price_min: 0.72,           // the lot the main lanes CANNOT touch: BAND_POLICY
+  price_max: 0.90,           // caps NO at 0.70 and bans 0.90+, so 0.72-0.90 NO is
+                             // the lottery's own zone (calibration: 0.775-0.875 NO
+                             // pays +2..+6c/ct; 0.925 NO is -8.5c -> refused).
+  min_margin: 0.02,          // p - price - fee must clear 2c
+  vaccine_min_edge: 0.02,    // CALIB gate: adjusted - price must clear 2c
   max_concurrent: 6,
   cooldown_ms: 6 * 3600 * 1000,   // a refused rung is re-priced hours later, not minutes
-  min_tau_sec: 600,          // at least 10 minutes of life (settlement same day-week)
+  min_tau_sec: 120,          // 2min floor: 15m rungs only live ~15min, so a 10min
+                             // floor would leave a 5min window
   max_tau_sec: 14 * 86400,   // never price beyond 2 weeks out
   max_feed_age_ms: 10000,    // distance trade, not a last-second race: 10s is fresh
-  require_empirical: false,  // 5+ sigma is beyond the empirical tail's resolution;
-                             // the Gaussian with widened vol IS the pessimistic bound
+  require_empirical: false,
   vol_multiplier: 1.8,       // certainty.js VOL_MULT pessimism, same doctrine
   per_pass_quotes: 4,        // fresh-quote budget per pass
 };
 function lotteryCfg() {
   const cfg = Object.assign({}, LOTTERY_DEFAULTS, state.runtime.lottery || {});
-  // Never loosen the doctrine from a config typo.
-  cfg.min_z = Math.max(cfg.min_z || 5, 5);
-  cfg.price_min = Math.max(cfg.price_min || 0.9, 0.90);
-  cfg.price_max = Math.min(cfg.price_max || 0.985, 0.985);
-  cfg.min_margin = Math.max(cfg.min_margin || 0, 0.005);
+  // Doctrine floors (2026-11-28 revision - see LOTTERY_DEFAULTS): the lane sells
+  // NO far from the money but inside the empirically-positive price zone; the
+  // VACCINE (price-zone expectancy), not a raw sigma, is the real gate.
+  cfg.min_z = Math.max(Number(cfg.min_z) || 0.5, 0.3);
+  cfg.price_min = Math.max(Number(cfg.price_min) || 0.72, 0.60);
+  cfg.price_max = Math.min(Number(cfg.price_max) || 0.92, 0.96);
+  cfg.min_margin = Math.max(Number(cfg.min_margin) || 0, 0.005);
+  cfg.vaccine_min_edge = Math.max(Number(cfg.vaccine_min_edge) || 0, 0.01);
   return cfg;
 }
 function lotteryPublic() {
@@ -4455,23 +4499,31 @@ async function runLotteryPass() {
   const st = state.lottery;
   if (!st) return;
   st.last_scan_at = new Date().toISOString();
-  if (st.enabled === false) { st.last_skip = 'disabled (operator toggle)'; return; }
-  if (cfg.enabled !== true) { st.last_skip = 'disabled in config'; return; }
+  // Compute the LIVE book view FIRST (operator order 2026-11-28): the tile was
+  // frozen at last_scan 2026-11-16 / open_now 3 because every gate below
+  // returned before these numbers were refreshed. A gated lane must still report
+  // its TRUE open count and a fresh scan stamp.
   const book = state.scanner_book[state.mode];
   if (!book) { st.last_skip = 'no book'; return; }
+  const openLot = book.positions.filter(p => p.strategy === 'lottery' && p.status === 'resting').length;
+  st.open_now = openLot;
+  const lotCapNow = cfg.max_concurrent + (hourGoodUtc() ? 2 : 0);
+  st.last_scan = { at: st.last_scan_at, candidates: 0, cap: lotCapNow };
+  if (st.enabled === false) { st.last_skip = 'disabled (operator toggle)'; return; }
+  if (cfg.enabled !== true) { st.last_skip = 'disabled in config'; return; }
   if (book.balance < 5) { st.last_skip = 'book balance below $5 floor'; return; }
   // The trading-hours law blocks DRY entries in toxic hours for every entry
   // path; this scanner is no exception.
   if (hourBlockedUtc()) { st.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; return; }
   const held = new Set(book.positions.filter(p => p.status === 'resting').map(p => p.market_id));
-  const openLot = book.positions.filter(p => p.strategy === 'lottery' && p.status === 'resting').length;
-  st.open_now = openLot;
-  const lotCapNow = cfg.max_concurrent + (hourGoodUtc() ? 2 : 0);
   if (openLot >= lotCapNow) { st.last_skip = 'max concurrent (' + openLot + '/' + lotCapNow + ')'; return; }
   // In-memory cooldown map (deliberately NOT persisted: a restart re-tries a
   // rung, and every re-try re-verifies from a fresh quote anyway).
   const tried = LOTTERY_TRIED;
   const cands = [];
+  // CANDIDATE FUNNEL (2026-11-28): every filter counts, so "0 candidates" is a
+  // number the operator can read instead of a mystery. Surfaced in last_scan.
+  const FUNNEL = { rungs: 0, in_band: 0, z_ok: 0, margin_ok: 0, vaccine_ok: 0 };
   await Promise.all(LOTTERY_COINS.map(async (c) => {
     const s = spot[c.asset];
     if (!s || !Number.isFinite(s.price)) return;
@@ -4486,30 +4538,49 @@ async function runLotteryPass() {
       if (!(m.strike > 0) || m.result || m.status === 'finalized') continue;
       const tau = (new Date(m.close_time).getTime() - Date.now()) / 1000;
       if (tau < cfg.min_tau_sec || tau > cfg.max_tau_sec) continue;
+      FUNNEL.rungs++;
+      const B = (FUNNEL.by || (FUNNEL.by = {}))[c.series] || ((FUNNEL.by)[c.series] = { rungs: 0, in_band: 0, z_ok: 0 });
+      B.rungs++;
       const price = m.no_ask;                    // we BUY NO on the far rung
       if (price == null || !(price >= cfg.price_min) || !(price <= cfg.price_max)) continue;
+      FUNNEL.in_band++;
+      B.in_band++;
       const cp = certainty.certaintyProbability({
         spot: s.price, strike: m.strike, tauSec: tau, perSecVol: perSec,
         volMultiplier: cfg.vol_multiplier, basisPct: certainty.BASIS_PCT, points: s.points,
         settleWindowSec: certainty.SETTLE_WINDOW_SEC,
       });
       if (cp.pYes == null) continue;
-      // Strike FAR ABOVE spot -> YES is the lottery ticket; z is negative and
+      // Strike far ABOVE spot -> YES is the lottery ticket; z is negative and
       // large. (A strike far BELOW spot has the same shape on the YES side,
       // but this lane's order is the NO-side sale: only z <= -min_z qualifies.)
       if (!(cp.z <= -cfg.min_z)) continue;
+      FUNNEL.z_ok++;
+      B.z_ok++;
       const prob = cp.pNo;                       // 1 - pessimistic pYes
       const fee = certainty.feePerContract(price, certainty.FEE_RATE);
       const margin = Number((prob - price - fee).toFixed(4));
       if (margin < cfg.min_margin) continue;
+      FUNNEL.margin_ok++;
+      // VACCINE (2026-11-28 - the bug that parked this lane): the lottery never
+      // consulted CALIB.gate, so its over-claimed tail traded unchecked. The
+      // price-zone expectancy ("buy below REALIZED") is now the binding gate.
+      const cal = CALIB.gate({ ticker: m.ticker, side: 'NO', strategy: c.gateStrategy, claimed: prob, price: Number(price), minEdge: cfg.vaccine_min_edge });
+      if (!cal.ok) {
+        FUNNEL.vaxr = (FUNNEL.vaxr || 0) + 1;
+        if (!FUNNEL.vax) FUNNEL.vax = [];
+        if (FUNNEL.vax.length < 6) FUNNEL.vax.push({ px: Number(price), adj: cal.adjusted, n: cal.n, zn: cal.zone_n, pn: cal.pool_n, why: String(cal.reason || '').slice(0, 70) });
+        continue;
+      }
+      FUNNEL.vaccine_ok++;
       cands.push({ ticker: m.ticker, title: m.title, strike: m.strike, close_time: m.close_time,
         tau: Math.round(tau), z: cp.z, prob: Number(prob.toFixed(4)), price: Number(price),
-        fee, margin, asset: c.asset, perSec, spot: s.price });
+        fee, margin, asset: c.asset, perSec, spot: s.price, cal_adj: cal.adjusted, cal_n: cal.n });
     }
   }));
   // --- LOTTERY BOOKING LOOP ATTACHED BELOW ---
   cands.sort((a, b) => b.margin - a.margin);
-  st.last_scan = { at: st.last_scan_at, candidates: cands.length, cap: lotCapNow };
+  st.last_scan = { at: st.last_scan_at, candidates: cands.length, cap: lotCapNow, funnel: FUNNEL };
   let booked = 0, skipWhy = null;
   for (const c of cands) {
     if (openLot + booked >= lotCapNow) { skipWhy = 'max concurrent reached mid-pass'; break; }
@@ -4544,7 +4615,13 @@ async function runLotteryPass() {
     const fee = certainty.feePerContract(price, certainty.FEE_RATE);
     const margin = Number((prob - price - fee).toFixed(4));
     if (margin < cfg.min_margin) continue;
-    const res = createScannerEntry(c.ticker, price, 1, prob, margin, 0, null, null, 1, q.close_time, {
+    // Vaccine re-check at the moment of the order (the zone the ledger supports).
+    const cal2 = CALIB.gate({ ticker: c.ticker, side: 'NO', strategy: c.gateStrategy, claimed: prob, price: Number(price), minEdge: cfg.vaccine_min_edge });
+    if (!cal2.ok) { skipWhy = 'vaccine refused: ' + (cal2.reason || 'edge below realized'); continue; }
+    // SIZE (2026-11-28): a % of the CLOSED bankroll, not one contract, so a
+    // high-win-rate rung pays real money. Bounded by certaintyOrderCap.
+    const lotQty = Math.max(1, Math.floor(certaintyOrderCap() / Math.max(0.01, price)));
+    const res = createScannerEntry(c.ticker, price, lotQty, prob, margin, 0, null, null, 1, q.close_time, {
       strategy: 'lottery', side: 'NO', spot_product: c.asset,
       strike: q.strike, sigma: c.perSec, fee_entry_override: fee,
     });
@@ -4559,8 +4636,8 @@ async function runLotteryPass() {
     }
   }
   st.last_skip = skipWhy || (cands.length
-    ? 'scan pass: ' + cands.length + ' far-rung candidate' + (cands.length > 1 ? 's' : '') + (booked ? ' -> ' + booked + ' booked' : ' -> none passed re-verify')
-    : 'scan pass: no >=5-sigma far rungs in the 0.95-0.985 NO band');
+    ? 'scan pass: ' + cands.length + ' candidate' + (cands.length > 1 ? 's' : '') + (booked ? ' -> ' + booked + ' booked' : ' -> none passed re-verify')
+    : 'scan pass: no candidates in ' + cfg.price_min + '-' + cfg.price_max + ' NO (funnel ' + JSON.stringify(FUNNEL) + ')');
   // bound the in-memory tried map
   const tkeys = Object.keys(tried);
   if (tkeys.length > 4000) for (const k of tkeys.slice(0, tkeys.length - 2500)) delete tried[k];
