@@ -3,6 +3,19 @@
 **Last Updated:** 2026-10-29
 **Purpose:** Single source of truth for what's built, what's working, and what's next. Use this to resume after any context loss.
 
+> **LEDGER METRIC FIX (2026-11-29):** the Live settlement ledger's "¢/contract" tile was
+> dividing P&L by the number of TRADES, not contracts, and was labelled per-contract —
+> showing **+52.28c where the truth was +4.86c** (53 trades / 570 contracts, 10.8x
+> overstated). Fixed, and the tile now prints its own denominator so it is auditable.
+> Same pass: the "ANALYSIS OF" panel and the whole `/api/monitoring` panel were computed
+> from the empty LANES book instead of the union ledger (they reported 0 trades / $0.00
+> and blank tables beside a ledger showing 53 / $27.71); dead helpers that could only
+> ever return zero (`dryFillsList`/`dryCurve`/`dryTrades`, the `live_*` card fields) and
+> a dead `dryBookPayload()` labelled "DRY account - real money" were deleted; and
+> `/api/shadow`'s mislabelled `cents_per_contract` (really per-row) was renamed. New
+> `check-server` invariants recompute the per-contract figure from the raw contract
+> count and force the analysis/monitoring panels to agree with the ledger. 44/44.
+>
 > **429 PROBLEM SOLVED (2026-11-29) — it was never the rate limit.** The pacer was
 > within budget yet the breaker tripped ~27 times per 32 min. Per-route token
 > telemetry (`/api/health -> kalshi_rate.pacer.by_route`) found FOUR consumers nobody

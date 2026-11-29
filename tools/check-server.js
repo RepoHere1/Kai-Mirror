@@ -168,7 +168,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Every stat element the client paints must exist EXACTLY ONCE, so a paint can
   // never silently stop updating a tile.
   const statIds = ['ledTrades', 'ledWinRate', 'ledPnl', 'ledCash', 'acctEquity', 'acctWin', 'acctFoot',
-    'tAiSpend', 'tRunning', 'renderStamp', 'invBody', 'readyBody', 'posCount', 'recentTradesSummary',
+    'ledCents', 'ledCentsNote', 'ledSeq', 'ledgerBooks', 'tAiSpend', 'tRunning', 'renderStamp',
+    'invBody', 'readyBody', 'posCount', 'recentTradesSummary',
     'spotVsTarget', 'feedsSynced', 'dryBalance', 'dryPortfolio', 'dryOpenPos', 'dryRealized', 'dryExposure'];
   const idProblems = [];
   for (const id of statIds) {
@@ -198,6 +199,48 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const escapedIntoText = [...(inlineJs.replace(/(^|[^:])\/\/[^\n]*/g, '$1')).matchAll(/(?:subSet|set15)\s*\([^;]*?esc\s*\(/g)].map(m => m[0].slice(0, 60));
   check('esc() is not used with a textContent setter', escapedIntoText.length === 0,
     escapedIntoText.length ? ('found: ' + escapedIntoText.join(' | ')) : 'esc() only in innerHTML builders');
+
+  // METRIC INVARIANTS (2026-11-29). These catch the class of defect the operator
+  // actually sees: a LABEL that disagrees with the maths behind it, and a panel that
+  // silently reads the lanes book while the ledger counts the union.
+  const led = (await j('/api/live?book=dry')).d.ledger;
+  const perContract = led.contracts ? Number((100 * led.pnl / led.contracts).toFixed(2)) : null;
+  const perTrade = led.trades ? Number((100 * led.pnl / led.trades).toFixed(2)) : null;
+  check('ledger cents_per_contract really is per CONTRACT',
+    led.cents_per_contract === perContract && led.contracts != null,
+    led.contracts + ' contracts over ' + led.trades + ' trades => ' + led.cents_per_contract +
+    'c/contract (a per-TRADE figure would read ' + perTrade + 'c)');
+  check('ledger exposes the basis of its per-contract figure',
+    typeof led.contracts === 'number' && led.contracts_per_trade !== undefined,
+    'contracts=' + led.contracts + ' per_trade=' + led.contracts_per_trade);
+  check('ledger no longer publishes a mislabelled per-contract key',
+    led.cents_per_row === undefined, led.cents_per_row === undefined ? 'ok' : 'unexpected cents_per_row');
+
+  const anAll = (await j('/api/analysis')).d;
+  check('whole-book analysis uses the UNION ledger',
+    anAll.trades === led.trades,
+    'analysis trades=' + anAll.trades + ' vs ledger trades=' + led.trades);
+  const mon = (await j('/api/monitoring')).d;
+  const monRows = (mon.edge_decay || []).length + (mon.regime_win_rate || []).length +
+    (mon.signal_attribution || []).length + (mon.kelly_efficiency || []).length;
+  check('monitoring panels are computed from the UNION ledger',
+    led.trades === 0 || monRows > 0,
+    'monitoring rows=' + monRows + ' while the ledger holds ' + led.trades + ' settled trades');
+  const cal = (await j('/api/shadow')).d;
+  check('shadow scoreboard names its per-row figure honestly',
+    cal.total_cents_per_contract === undefined && typeof cal.note === 'string' && cal.note.indexOf('cents_per_row') !== -1,
+    'total_cents_per_contract gone, note states the basis');
+
+  // The paint path must actually consume the corrected fields, otherwise a tile can
+  // read "¢/contract" while the JS still divides by trades. Assert the wiring.
+  const wiring = [
+    [/led\.cents_per_contract[\s\S]{0,200}?put\('ledCents'/, 'ledCents derives from cents_per_contract'],
+    [/ledCentsNote[\s\S]{0,300}?led\.contracts/, 'the ¢/contract caption states the contract basis'],
+    [/contracts_per_trade/, 'the per-trade basis is used'],
+  ];
+  const unwired = wiring.filter(([re2]) => !re2.test(inlineJs)).map(([, label]) => label);
+  check('ledger paint reads the corrected per-contract fields', unwired.length === 0,
+    unwired.length ? ('missing: ' + unwired.join(' | ')) : 'ledCents + basis are wired');
 
   // Every endpoint the page calls must exist.
   const pageApis = ['/api/inventory', '/api/llm/usage', '/api/trades/rtf', '/api/analysis',

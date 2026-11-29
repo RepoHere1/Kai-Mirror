@@ -6,6 +6,75 @@ complete memory. Read both top to bottom before touching anything.**
 
 ---
 
+## SESSION ADDENDUM 2026-11-29 ~09:30Z — the ledger's "cents/contract" was an 11x lie (metric audit)
+
+Operator: *"...you have lies everywhere else"* — pointing at the Live settlement ledger.
+They were right, and the arithmetic proved it on sight:
+
+    displayed:  +52.28c "per contract"
+    reality:     100 x 27.71 pnl / 53 TRADES = 52.28   <- per TRADE
+    truth:       100 x 27.71 pnl / 570 CONTRACTS = 4.86 <- per contract
+
+`ledgerStats()` divided by the number of trades while the tile, its caption and the
+headline note all said "cents/contract". Average trade size is 10.75 contracts, so the
+dashboard overstated the edge by **10.8x** under a label that made it look measured.
+
+**Fixed**
+- `ledgerStats()` now returns `contracts` (570), `contracts_per_trade` (10.75),
+  `cents_per_contract` (4.86, genuinely per contract) and `cents_per_trade` (52.28,
+  under its OWN honest name). The basis is exposed so the figure can always be
+  re-derived instead of trusted.
+- The dashboard prints the denominator with the tile ("¢/contract · 570 contracts"),
+  the headline note reads "43W / 10L · 4.86c/contract · 570 contracts", and the ledger
+  footer states "570 contracts settled (10.75 per trade)".
+- The stream counter's caption is now "stream # (this boot)" - the counter is
+  per-process and resets, so "stream seq" read like a lifetime close count.
+
+**Two more panels were lying for the same underlying reason - they read the LANES book
+instead of the union ledger:**
+- `analysisPayload()` used `state.dry.closed` for the whole-book case. The lanes hold
+  ZERO closed trades, so the "ANALYSIS OF" panel - and the AI monitoring context built
+  from it - reported **0 trades / $0.00** beside a ledger showing 53 / $27.71. Now
+  `ledgerClosed()`.
+- `/api/monitoring` did the same, so edge decay, regime win rate and signal attribution
+  were all computed from an EMPTY array: the whole monitoring panel was blank for that
+  reason, not because there was nothing to show. Now 55 rows.
+
+**Dead code that could only ever lie, deleted**
+- `dryFillsList()`/`dryCurve()`/`dryTrades()` read `state.dry.closed.fills` - but
+  `state.dry.closed` is an ARRAY, so `.fills` was always undefined and all three
+  returned empty forever. Their only consumer was a card block labelled "real Kalshi
+  fills" (a book this server does not have) that therefore always printed a measured
+  ZERO. Removed, along with the `live_trades/live_win_rate/live_open/live_realized`
+  fields.
+- `dryBookPayload()` was dead (exported, never called), read the lanes book for union
+  figures, computed equity from `p.qty * p.mark` (fields the dry positions lack, so it
+  would have been NaN) and labelled the paper book **"DRY account - real money"**.
+  Removed.
+- `/api/shadow`: the field named `cents_per_contract` was 100 x pnl / settled ROWS, and
+  the calibration table stores no contract count, so that name was false. Renamed to
+  `cents_per_row` (with the note and the header comment corrected).
+
+**Everything else in the pasted block was verified TRUE against the raw rows:** trades
+53, win rate 81.1% (43W/10L), realized P&L $27.71, closed balance $332.71 (= 305 +
+27.71), open 4, today $25.79, fees $1.27 - and `sum((exit-entry) x qty) - pnl` equals
+the fees to the cent, so the P&L is correctly NET.
+
+**Guards added to `tools/check-server.js`** so this class cannot come back:
+`cents_per_contract` must equal `100 x pnl / contracts` (it prints what a per-trade
+figure would have read), the basis must be exposed, `/api/analysis` and `/api/monitoring`
+must agree with the ledger's trade count, the shadow scoreboard must not publish a
+mislabelled key, and the ledger's paint path must actually read the corrected fields.
+**44 passed, 0 failed**; `node --test` 23/23.
+
+LESSON: a statistic is a claim with two halves - the number AND the denominator in its
+label. When auditing, recompute from the raw rows and compare BOTH. The 429 work found
+the same shape of bug (a cost model assumed rather than measured); this one was a
+denominator assumed rather than counted.
+
+---
+
+
 ## SESSION ADDENDUM 2026-11-29 ~08:45Z — THE 429 PROBLEM, actually solved (it was never the rate limit)
 
 Operator: *"think of anything to solve this absurd problem and fix it."* The absurdity

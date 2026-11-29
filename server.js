@@ -1880,6 +1880,9 @@ function ledgerStats() {
   const wins = rows.filter(t => Number(t.pnl) > 0).length;
   const pnl = rows.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
   const fees = rows.reduce((a, t) => a + Number(t.fee_paid != null ? t.fee_paid : (t.fees != null ? t.fees : 0)), 0);
+  // SETTLED CONTRACTS (2026-11-29). Every per-contract figure below needs this, not
+  // the row count: a "trade" here averages ~10.8 contracts.
+  const contracts = rows.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
   const day = new Date().toISOString().slice(0, 10);
   const today = rows.filter(t => String(t.exit_timestamp || '').slice(0, 10) === day);
   const tw = today.filter(t => Number(t.pnl) > 0).length;
@@ -1896,7 +1899,15 @@ function ledgerStats() {
     trades: rows.length, wins, losses: rows.length - wins,
     win_rate: rows.length ? Number((100 * wins / rows.length).toFixed(1)) : null,
     pnl: Number(pnl.toFixed(2)),
-    cents_per_contract: rows.length ? Number((100 * pnl / rows.length).toFixed(2)) : 0,
+    // CENTS PER CONTRACT (fixed 2026-11-29). This divided P&L by the number of
+    // TRADES while the UI labelled the result "cents/contract", so on a book averaging
+    // ~10.8 contracts per trade it overstated the edge by ~11x: the dashboard showed
+    // +52.28c when the true figure was +4.86c. Both bases are now returned under
+    // honest names, with the contract count, so the number can always be re-derived.
+    contracts,
+    contracts_per_trade: rows.length ? Number((contracts / rows.length).toFixed(2)) : null,
+    cents_per_contract: contracts ? Number((100 * pnl / contracts).toFixed(2)) : null,
+    cents_per_trade: rows.length ? Number((100 * pnl / rows.length).toFixed(2)) : null,
     fees: Number(fees.toFixed(2)),
     today: {
       trades: today.length, wins: tw,
@@ -2611,40 +2622,13 @@ function strategyForTicker(ticker) {
   const hit = LANES.find(l => (l.seriesList || []).includes(series) || l.series === series);
   return hit ? hit.name : 'kalshi_manual';
 }
-function dryFillsList() {
-  const d = state.dry.closed || {};
-  const rows = d.fills || [];
-  return rows.map(f => {
-    const side = String(f.side || f.outcome_side || '').toLowerCase();
-    const price = side === 'no' ? Number(f.no_price_dollars) : Number(f.yes_price_dollars);
-    return {
-      trade_id: f.fill_id || f.trade_id,
-      market_id: f.ticker || f.market_ticker,
-      side: side === 'no' ? 'NO' : 'YES',
-      action: String(f.action || '').toLowerCase(),
-      price: Number.isFinite(price) ? price : null,
-      quantity: Number(f.count_fp || 0),
-      fee: f.fee_cost != null ? Number(f.fee_cost) : null,
-      strategy: strategyForTicker(f.ticker || f.market_ticker),
-      at: f.created_time || (f.ts ? new Date(f.ts * 1000).toISOString() : ''),
-    };
-  }).filter(f => f.quantity);
-}
-function dryCurve() {
-  const fills = dryFillsList();
-  const byDay = new Map();
-  for (const f of fills) {
-    const day = String(f.at).slice(0, 10);
-    if (!day) continue;
-    // real cash flow: buys are -price*qty, sells are +price*qty
-    const delta = (String(f.action || '').toLowerCase() === 'sell' ? 1 : -1) * (f.price || 0) * f.quantity;
-    byDay.set(day, (byDay.get(day) || 0) + delta);
-  }
-  const labels = Array.from(byDay.keys()).sort();
-  let run = 0;
-  const pnl = labels.map(d => { run += byDay.get(d); return Number(run.toFixed(2)); });
-  return { labels, pnl };
-}
+// REMOVED 2026-11-29: dryFillsList(), dryCurve() and dryTrades() lived here. They
+// read `state.dry.closed.fills` - but state.dry.closed is an ARRAY (the paper ledger
+// pushes into it at closeDryPosition), so `.fills` was always undefined and all three
+// returned EMPTY, permanently. Their only consumer was a "live_trades/live_win_rate/
+// live_realized" block on the strategy cards that claimed to report "real Kalshi
+// fills" - a book this server does not have - and therefore always printed a measured
+// ZERO. Dead code that can only ever lie is worse than no code.
 
 // ---------------------------------------------------------------------------
 // Strategy cards / stats
@@ -2653,11 +2637,6 @@ function laneTrades(name) {
   // Union ledger: series lanes close into state.dry.closed, while
   // certainty/sniper/lottery close into the neutral scanner book.
   return ledgerClosed().filter(t => t.strategy === name);
-}
-function dryTrades(name) {
-  return (state.dry.closed || {}).fills
-    ? dryFillsList().filter(t => t.strategy === name)
-    : [];
 }
 function cards() {
   return LANES.map(lane => {
@@ -2668,9 +2647,6 @@ function cards() {
     const open = [].concat(state.dry.positions || [], sb.positions || []).filter(p => p.strategy === lane.name);
     const equity = curveFor(closed);
     const heartbeatAge = ls.heartbeat ? Math.round((Date.now() - new Date(ls.heartbeat).getTime()) / 1000) : null;
-    const dryOpen = dryPositions().filter(p => p.strategy === lane.name);
-    const dryClosed = dryFillsList().filter(t => t.strategy === lane.name);
-    const dryWins = dryClosed.filter(t => (t.price || 0) * t.quantity > 0).length;
     return {
       name: lane.name,
       label: lane.label,
@@ -2688,11 +2664,6 @@ function cards() {
       mode: state.mode,
       book: state.mode,
       heartbeat: ls.heartbeat,
-      // DRY book stats (read-only, from real Kalshi fills)
-      live_trades: dryClosed.length,
-      live_win_rate: dryClosed.length ? Number((100 * dryWins / dryClosed.length).toFixed(1)) : null,
-      live_open: dryOpen.length,
-      live_realized: Number(dryClosed.reduce((a, t) => a + ((t.price || 0) * t.quantity), 0).toFixed(2)),
     };
   });
 }
@@ -3654,7 +3625,9 @@ if (p === '/api/alpha') {
   // --- SHADOW SCOREBOARD: what the free ledger has PROVEN, per cell --------
   // Settled rows only (outcome 0/1; -1 = abandoned sentinel). Every cell is
   // measured — no opinions. Cells with n>=20 are evidence-grade; expectancy
-  // in cents per contract. This is the promotion dossier for every lane.
+  // in cents per settled ROW (2026-11-29): this table stores no contract count, so a
+  // per-contract figure cannot honestly be derived from it. This is the promotion
+  // dossier for every lane.
   if (p === '/api/shadow') {
     let rows = [];
     try { rows = await dbAll(`SELECT ts, market_id, strategy, source, side, asset, horizon, entry_price, outcome, pnl FROM calibration WHERE outcome IN (0,1) ORDER BY ts`); }
@@ -3677,13 +3650,17 @@ if (p === '/api/alpha') {
       // win_rate is a PERCENTAGE, like every other endpoint. It used to be a
       // fraction (0.783), so any client appending '%' rendered a 100x-lie.
       name, n: c.n, win_rate: Number((100 * c.wins / c.n).toFixed(1)), pnl: Number(c.pnl.toFixed(2)),
-      cents_per_contract: Number((100 * c.pnl / c.n).toFixed(2)),
-    })).sort((a, b) => b.cents_per_contract - a.cents_per_contract);
+      // PER SETTLED ROW, not per contract (2026-11-29). The calibration table has no
+      // contract count, so the old name "cents_per_contract" was simply false - it is
+      // the mean cents per settled observation. Renamed so it cannot be read as an
+      // edge per contract again.
+      cents_per_row: Number((100 * c.pnl / c.n).toFixed(2)),
+    })).sort((a, b) => b.cents_per_row - a.cents_per_row);
     const hours = rank(byHour), strats = rank(byStrat), bands = rank(byBand), sides = rank(bySide);
     return json(res, {
       settled_rows: tot.n, shadow_rows: shadowN, live_rows: liveN,
       total_pnl: Number(tot.pnl.toFixed(2)),
-      total_cents_per_contract: tot.n ? Number((100 * tot.pnl / tot.n).toFixed(2)) : null,
+      total_cents_per_row: tot.n ? Number((100 * tot.pnl / tot.n).toFixed(2)) : null,
       hour_utc: hours, by_strategy: strats, by_price_band_side: bands, by_side: sides,
       evidence_cells_n20: {
         hours: hours.filter(c => c.n >= 20).length,
@@ -3691,7 +3668,7 @@ if (p === '/api/alpha') {
         bands: bands.filter(c => c.n >= 20).length,
       },
       pending_shadows: (CALIB.snapshot() || {}).pending_shadows_n || 0,
-      note: 'cells with n>=20 are evidence-grade; cents_per_contract = expectancy; outcome=-1 (abandoned) excluded',
+      note: 'cells with n>=20 are evidence-grade; cents_per_row = mean cents per settled row (this table carries no contract count); outcome=-1 (abandoned) excluded',
     });
   }
 
@@ -3828,7 +3805,11 @@ if (p === '/api/alpha') {
 
   // --- monitoring panels data
   if (p === '/api/monitoring') {
-    const closed = state.dry.closed;
+    // UNION LEDGER (2026-11-29): this read state.dry.closed - the LANES book, which
+    // holds no closed trades - so edge decay, regime win rate and signal attribution
+    // were all computed from an EMPTY array while the ledger above them showed 53
+    // settled trades. The whole panel was silently blank for that reason.
+    const closed = ledgerClosed();
     
     // 1. Edge decay: entry_edge vs exit_edge
     const edgeDecay = closed.map(t => ({
@@ -4105,7 +4086,11 @@ if (p === '/api/alpha') {
 }
 
 function analysisPayload(strategy) {
-  const closed = strategy ? laneTrades(strategy) : state.dry.closed;
+  // UNION LEDGER (2026-11-29). This read state.dry.closed for the whole-book case -
+  // the LANES book - while every other tally uses the union. The lanes currently hold
+  // ZERO closed trades, so the "ANALYSIS OF" panel (and the AI monitoring context
+  // built from it) reported 0 trades / $0.00 next to a ledger showing 53 / $27.71.
+  const closed = strategy ? laneTrades(strategy) : ledgerClosed();
   const rets = closed.map(t => t.pnl);
   const wins = closed.filter(t => t.pnl > 0).length;
   const byKey = (fn) => {
@@ -4150,37 +4135,12 @@ function analysisPayload(strategy) {
   };
 }
 
-function dryBookPayload() {
-  const positions = state.dry.positions || [];
-  const closed = state.dry.closed || [];
-  const wins = closed.filter(t => t.pnl > 0).length;
-  const deployed = positions.reduce((a, p) => a + p.cost, 0);
-  const realized = closed.reduce((a, t) => a + (t.pnl || 0), 0);
-  const cash = dryCash();
-  const starting = state.dry.starting_balance || 0;
-  const equity = cash + positions.reduce((a, p) => a + (p.mark != null ? p.qty * p.mark : p.cost), 0);
-  return {
-    book: 'dry',
-    label: 'DRY account - real money',
-    starting_balance: starting,
-    cash: Number(cash.toFixed(4)),
-    equity: Number(equity.toFixed(4)),
-    realized: Number(realized.toFixed(2)),
-    total_pnl: Number((equity - starting).toFixed(2)),
-    exposure: Number(deployed.toFixed(2)),
-    open_positions: positions.length,
-    closed_trades: closed.length,
-    wins, losses: closed.length - wins,
-    win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null,
-    today: todayStats(closed),
-    curve: curveFromClosed(closed),
-    positions: positions.map(p => ({
-      market_id: p.market_id, side: p.side, entry_price: p.entry_price,
-      quantity: p.qty, strategy: p.strategy, stop_loss: p.stop_loss,
-      take_profit: p.take_profit, opened: p.opened, order_id: p.order_id,
-    })),
-  };
-}
+// REMOVED 2026-11-29: dryBookPayload() lived here. Nothing called it (it was exported
+// for a consumer that does not exist), it read the LANES book only while every other
+// tally uses the union, it computed equity from `p.qty * p.mark` - fields the dry
+// positions do not have, so the figure would have been NaN - and its label read
+// "DRY account - real money" on a book whose own banner says "SIMULATED - no real
+// money". A dead function that mislabels the book is a trap, not an API.
 
 // ---------------------------------------------------------------------------
 // Boot
@@ -5937,4 +5897,4 @@ if (require.main === module) {
     process.exit(1);
   });
 }
-module.exports = { handle, snapshotPayload, dryAccountPayload, cards, state, engineTick, pollSpot, runScannerExits, dryBookPayload, openDryPosition, closeDryPosition, markDryPositions };
+module.exports = { handle, snapshotPayload, dryAccountPayload, cards, state, engineTick, pollSpot, runScannerExits, openDryPosition, closeDryPosition, markDryPositions };

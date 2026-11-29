@@ -477,11 +477,11 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
       <div><b id="ledTrades">&hellip;</b><span>settled trades</span></div>
       <div><b id="ledWinRate">&hellip;</b><span>win rate</span></div>
       <div><b id="ledPnl">&hellip;</b><span>realized P&amp;L</span></div>
-      <div><b id="ledCents">&hellip;</b><span>&cent;/contract</span></div>
+      <div><b id="ledCents">&hellip;</b><span id="ledCentsNote">&cent;/contract</span></div>
       <div><b id="ledCash">&hellip;</b><span>closed balance</span></div>
       <div><b id="ledOpen">&hellip;</b><span>open</span></div>
       <div><b id="ledToday">&hellip;</b><span>today P&amp;L</span></div>
-      <div><b id="ledSeq">&hellip;</b><span>stream seq</span></div>
+      <div><b id="ledSeq">&hellip;</b><span>stream # (this boot)</span></div>
     </div>
     <div class="mono" style="font-size:11.5px;color:var(--faint)" id="ledgerBooks">waiting for the server ledger&hellip;</div>
   </div>
@@ -1448,8 +1448,22 @@ function paintLedger(led) {
   put('ledTrades', led.trades == null ? dash : led.trades);
   put('ledWinRate', (!hasTrades || led.win_rate == null) ? dash : pct(led.win_rate));
   put('ledPnl', money(led.pnl), sgn(led.pnl));
-  put('ledCents', !hasTrades ? dash
-    : ((Number(led.cents_per_contract || 0) >= 0 ? '+' : '') + Number(led.cents_per_contract || 0).toFixed(2) + 'c'));
+  // CENTS PER CONTRACT (2026-11-29). The server divided P&L by the number of TRADES
+  // while this tile said "¢/contract", so on a book averaging ~10.8 contracts per
+  // trade it showed +52.28c where the truth was +4.86c - an 11x overstatement of the
+  // edge, displayed under a label that made it look measured. The figure is now
+  // genuinely per contract, and the basis it rests on is printed WITH it.
+  const cpc = (led.cents_per_contract == null) ? null : Number(led.cents_per_contract);
+  put('ledCents', (!hasTrades || cpc == null) ? dash
+    : ((cpc >= 0 ? '+' : '') + cpc.toFixed(2) + 'c'));
+  // The tile's own sub-caption states the denominator, so "per contract" is
+  // verifiable at a glance instead of asserted.
+  const centsNote = $('ledCentsNote');
+  if (centsNote) {
+    centsNote.textContent = (led.contracts == null)
+      ? '\u00a2/contract'
+      : ('\u00a2/contract \u00b7 ' + led.contracts + ' contracts');
+  }
   put('ledCash', money(led.cash));
   put('ledOpen', led.open_positions == null ? dash : led.open_positions);
   put('ledToday', money(today.pnl), sgn(today.pnl));
@@ -1459,14 +1473,18 @@ function paintLedger(led) {
     'lanes ' + (lane.trades || 0) + ' closed / ' + money(lane.pnl) + ' / cash ' + money(lane.cash) +
     '  \u00b7  scanner ' + (scan.trades || 0) + ' closed / ' + money(scan.pnl) + ' / cash ' + money(scan.cash) +
     '  \u00b7  started ' + money(led.starting_balance) +
-    '  \u00b7  ' + (led.execution || 'SIMULATED'));
+    '  \u00b7  ' + (led.contracts != null
+      ? (led.contracts + ' contracts settled (' + (led.contracts_per_trade != null ? led.contracts_per_trade : '?') + ' per trade)  \u00b7  ')
+      : '') +
+    (led.execution || 'SIMULATED'));
   // Headline tiles are the ledger, never a snapshot recount.
   put('tBalance', money(led.cash));
   put('tLivePos', led.open_positions == null ? '-' : led.open_positions);
   put('tExposure', money(led.exposure));
   put('tKalshiPnl', money(led.pnl), 'v ' + sgn(led.pnl));
   put('tKalshiPnlNote', led.wins + 'W / ' + led.losses + 'L \u00b7 ' +
-    Number(led.cents_per_contract || 0).toFixed(2) + 'c/contract \u00b7 DRY SIMULATED');
+    (cpc == null ? dash : cpc.toFixed(2) + 'c/contract') +
+    (led.contracts != null ? ' \u00b7 ' + led.contracts + ' contracts' : '') + ' \u00b7 DRY SIMULATED');
   put('acctEquity', money(led.equity));
   put('acctToday', money(today.pnl), sgn(today.pnl));
   put('acctWin', (Number(today.trades || 0) > 0 && today.win_rate != null) ? pct(today.win_rate) : dash);
