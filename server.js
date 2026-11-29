@@ -1832,12 +1832,23 @@ function curveFromClosed(list) {
 // the daily curve; the ledger chart shows every settlement in order so a single
 // big win/loss is visible instead of being averaged into one daily bar.
 function tradeCurve(list) {
+  // ONE POINT PER LABEL (2026-11-29). This pushed a point per TRADE with a
+  // minute-resolution label, so several settlements inside the same minute produced
+  // repeated x labels - a vertical cliff on the chart, and a tooltip that could not
+  // say which trade it meant. Markets in one window genuinely settle together, and a
+  // harvest pass used to stamp dozens at once, so this was common. Same-minute
+  // settlements are now summed into a single step.
   let run = 0;
   const labels = [];
   const pnl = [];
   for (const t of list) {
+    const label = String(t.exit_timestamp || '').replace('T', ' ').slice(5, 16);
     run += Number(t.pnl) || 0;
-    labels.push(String(t.exit_timestamp || '').replace('T', ' ').slice(5, 16));
+    if (labels.length && labels[labels.length - 1] === label) {
+      pnl[pnl.length - 1] = Number(run.toFixed(2));
+      continue;
+    }
+    labels.push(label);
     pnl.push(Number(run.toFixed(2)));
   }
   return { labels, pnl };
@@ -2171,6 +2182,22 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   return pos;
 }
 
+// The instant a position actually ENDED (2026-11-29).
+// For a SETTLEMENT that is the market's own close_time - the moment the contract
+// stopped trading - and NOT the moment our harvester happened to notice. Evidence:
+// a single harvest pass settled ~50 positions whose market windows spanned TWELVE
+// HOURS, and stamped every one of them "00:14:55". That one wrong field then poisoned
+// every time-based figure built on it: today's P&L swallowed 93% of all-time P&L, the
+// hourly buckets collapsed into one bar, and the equity curve drew a vertical cliff.
+// A stop-loss/take-profit exit really does happen "now", so it keeps the wall clock.
+function exitInstant(pos, reason) {
+  if (reason === 'settled' && pos) {
+    const t = pos.close_time ? Date.parse(pos.close_time) : NaN;
+    if (Number.isFinite(t)) return new Date(t).toISOString();
+  }
+  return new Date().toISOString();
+}
+
 function closeDryPosition(pos, exitPrice, reason, result) {
   const idx = state.dry.positions.indexOf(pos);
   if (idx === -1) return;
@@ -2188,7 +2215,7 @@ function closeDryPosition(pos, exitPrice, reason, result) {
     market_id: pos.market_id, title: pos.title, side: pos.side, strategy: pos.strategy,
     entry_price: pos.entry_price, exit_price: exitPrice, quantity: pos.qty, cost_basis: pos.cost,
     proceeds, pnl, exit_reason: reason, result: result || '', hold_seconds: Math.round((Date.now() - new Date(pos.opened).getTime()) / 1000),
-    exit_timestamp: new Date().toISOString(), opened: pos.opened,
+    exit_timestamp: exitInstant(pos, reason), harvested_at: new Date().toISOString(), opened: pos.opened,
     // Real model values at entry (persisted for edge analytics)
     fair_at_entry: pos.fair_at_entry != null ? pos.fair_at_entry : null,
     edge_at_entry: pos.edge_at_entry != null ? pos.edge_at_entry : null,
@@ -2579,44 +2606,34 @@ async function engineTick() {
 // DRY account (real, read-only)
 // ---------------------------------------------------------------------------
 
+// REAL OPEN POSITIONS (2026-11-29). This used to transform a Kalshi API response:
+// `const rows = []` was a LOCAL EMPTY ARRAY, so it returned [] FOREVER - and it only
+// ever looked at the lanes book. The dashboard's "Open positions" panel was
+// therefore permanently blank while the settlement ledger counted open positions,
+// and the reconciler caught the disagreement: /api/live.positions was empty while
+// ledger.open_positions said 4 (all four belonged to the scanner book, whose
+// strategies - lottery/sniper - have no card of their own). It now returns the UNION
+// of both books, in the shape the panel and the reconciler expect.
 function dryPositions() {
-  const d = state.dry.positions || {};
-  const rows = [];
-  const events = [];
-  const out = rows.filter(r => Number(r.position_fp) !== 0).map(r => {
-    const qty = Math.abs(Number(r.position_fp));
-    const exposure = r.market_exposure_dollars != null ? Number(r.market_exposure_dollars) : null;
-    return {
-      market_id: r.ticker,
-      side: Number(r.position_fp) > 0 ? 'YES' : 'NO',
-      entry_price: exposure != null && qty ? Number((Math.abs(exposure) / qty).toFixed(3)) : null,
-      quantity: qty,
-      strategy: strategyForTicker(r.ticker),
-      stop_loss: null, take_profit: null,
-      realized: r.realized_pnl_dollars != null ? Number(r.realized_pnl_dollars) : null,
-      fees: r.fees_paid_dollars != null ? Number(r.fees_paid_dollars) : null,
-      exposure,
-      kind: 'market',
-    };
-  });
-  for (const e of events) {
-    const qty = Number(e.total_cost_shares_fp || 0);
-    if (!qty) continue;
-    out.push({
-      market_id: e.event_ticker,
-      side: 'NO',
-      entry_price: Number(e.total_cost_dollars || 0) / qty,
-      quantity: qty,
-      strategy: strategyForTicker(e.event_ticker),
-      stop_loss: null, take_profit: null,
-      realized: e.realized_pnl_dollars != null ? Number(e.realized_pnl_dollars) : null,
-      fees: e.fees_paid_dollars != null ? Number(e.fees_paid_dollars) : null,
-      exposure: Number(e.event_exposure_dollars || 0),
-      kind: 'event',
-    });
-  }
-  return out;
+  const dry = state.dry.positions || [];
+  const sb = (scannerBook() || {}).positions || [];
+  return dry.concat(sb).map(p => ({
+    id: p.id,
+    market_id: p.market_id,
+    title: p.title || TITLES[p.market_id] || p.market_id,
+    side: p.side || "NO",
+    entry_price: p.entry_price != null ? Number(p.entry_price) : null,
+    quantity: Number(p.qty != null ? p.qty : (p.quantity || 0)),
+    strategy: p.strategy || "scanner",
+    stop_loss: p.stop_loss != null ? p.stop_loss : null,
+    take_profit: p.take_profit != null ? p.take_profit : null,
+    cost: Number((p.cost || 0).toFixed(2)),
+    opened: p.opened || p.opened_at || null,
+    kind: "market",
+  }));
 }
+
+
 function strategyForTicker(ticker) {
   const series = String(ticker || '').split('-')[0];
   const hit = LANES.find(l => (l.seriesList || []).includes(series) || l.series === series);
@@ -3071,7 +3088,10 @@ function closeScannerPosition(position_id, exit_price, exit_reason) {
     opened: pos.opened_at,
     opened_at: pos.opened_at,
     closed_at: new Date().toISOString(),
-    exit_timestamp: new Date().toISOString(),
+    // The trade ENDED when the market did, not when this pass noticed (see
+    // exitInstant). harvested_at keeps the wall clock for forensics.
+    exit_timestamp: exitInstant(pos, exit_reason),
+    harvested_at: new Date().toISOString(),
     settled_price: exit_reason === 'settled' ? Number(exit_price.toFixed(3)) : null,
     settlement_source: exit_reason === 'settled' ? 'kalshi' : null,
     // C6 stack tag (null = unstacked) for the stacked-vs-unstacked scoreboard.

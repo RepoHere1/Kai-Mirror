@@ -113,6 +113,7 @@ if ($seed -and $seed.lanes -and $seed.lanes.trades) {
 # server restarts or comes back from down, the next good snapshot is absorbed
 # SILENTLY instead of replayed.
 $needsReseed = $false
+$lastBoots = $null   # the server's OWN boot counter - the authoritative restart signal
 
 while ($true) {
   $snap = Snap
@@ -140,7 +141,21 @@ while ($true) {
         Line 'Yellow' ("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4))
       }
     }
-    foreach ($t in @($nb.closed_rows)) {
+    # REPLAY GUARD (2026-11-29). A restart, a re-base, or a book moved between stores
+    # makes the WHOLE history look new, and this loop then printed ~50 "CLOSE" lines in
+    # a single second - indistinguishable from ~50 real closes. The old guard keyed on
+    # uptime DECREASING, and the burst was printed BEFORE the restart was noticed
+    # (operator log: 50 closes at 00:14:55, then "SERVER RESTARTED" one line later).
+    # A mass arrival inside ONE poll is a replay, never a settlement burst: absorb it.
+    $newClosed = @($nb.closed_rows | Where-Object { -not $knownClosed[$_.id] })
+    if ($newClosed.Count -gt 6) {
+      foreach ($t in $newClosed) { $knownClosed[$t.id] = $true; $knownOpen.Remove($t.id) | Out-Null }
+      if ($nb.book -and $null -ne $nb.book.balance) { $lastBal = [double]$nb.book.balance; $balKnown = $true }
+      if ($nb.book -and $null -ne $nb.book.pnl) { $lastPnl = [double]$nb.book.pnl }
+      Line 'DarkCyan' ("STATE RE-SEEDED - absorbed {0} settled rows silently (a mass arrival in one poll is a replay/re-base, NOT {0} closes)" -f $newClosed.Count)
+      $newClosed = @()
+    }
+    foreach ($t in $newClosed) {
       if (-not $knownClosed[$t.id]) {
         $knownClosed[$t.id] = $true
         $knownOpen.Remove($t.id) | Out-Null
@@ -169,7 +184,19 @@ while ($true) {
 
   $rt = if ($snap) { $snap.lanes } else { $null }
   if ($rt -and $rt.trades) {
-    foreach ($t in @($rt.trades)) {
+    # Same replay guard, on the lanes book (see the STATE RE-SEEDED note above).
+    $newRT = @($rt.trades | Where-Object {
+      $k = "$($_.market_id)|$($_.exit_timestamp)|$($_.entry_price)|$($_.pnl)"
+      -not $knownRT[$k]
+    })
+    if ($newRT.Count -gt 6) {
+      foreach ($t in $newRT) { $knownRT["$($t.market_id)|$($t.exit_timestamp)|$($t.entry_price)|$($t.pnl)"] = $true }
+      if ($null -ne $rt.total_pnl) { $lastLanePnl = [double]$rt.total_pnl }
+      $lastLaneCount = [int]$rt.total
+      Line 'DarkCyan' ("LANE BOOK RE-SEEDED - absorbed {0} settled rows silently (mass arrival in one poll is a replay, NOT {0} closes)" -f $newRT.Count)
+      $newRT = @()
+    }
+    foreach ($t in $newRT) {
       $key = "$($t.market_id)|$($t.exit_timestamp)|$($t.entry_price)|$($t.pnl)"
       if (-not $knownRT[$key]) {
         $knownRT[$key] = $true
@@ -218,7 +245,18 @@ while ($true) {
   $h = if ($snap) { $snap.health } else { $null }
   if ($h -and $null -ne $h.uptime_sec) {
     $up = [int]$h.uptime_sec
-    if ($lastUptime -ne $null -and $up -lt $lastUptime) { Line 'Magenta' 'SERVER RESTARTED (watchdog or deploy)'; $needsReseed = $true }
+    # BOOT IDENTITY (2026-11-29): uptime alone missed the restarts the tape sampled
+    # late - which is exactly how a burst of history got printed as fresh closes before
+    # the "SERVER RESTARTED" line. The server's own boot counter is authoritative, so
+    # ANY change re-seeds; that is what keeps history out of the live tape.
+    if ($null -ne $h.boots) {
+      if ($lastBoots -ne $null -and [int]$h.boots -ne $lastBoots) {
+        Line 'Magenta' ("SERVER RESTARTED - boot #{0} (watchdog or deploy)" -f $h.boots)
+        $needsReseed = $true
+      }
+      $lastBoots = [int]$h.boots
+    }
+    if ($lastUptime -ne $null -and $up -lt $lastUptime) { Line 'Magenta' 'SERVER RESTARTED (uptime went backwards)'; $needsReseed = $true }
     $lastUptime = $up
   } elseif ($lastUptime -ne -1) {
     if (Test-PortRefused $Cfg.Port) {

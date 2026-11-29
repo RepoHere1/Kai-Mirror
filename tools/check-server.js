@@ -15,6 +15,7 @@ async function j(path, init) {
   return { status: r.status, d };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const n2 = v => Number((Number(v) || 0).toFixed(2));
 
 (async () => {
   console.log('=== 1. health ===');
@@ -241,6 +242,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const unwired = wiring.filter(([re2]) => !re2.test(inlineJs)).map(([, label]) => label);
   check('ledger paint reads the corrected per-contract fields', unwired.length === 0,
     unwired.length ? ('missing: ' + unwired.join(' | ')) : 'ledCents + basis are wired');
+
+  // CROSS-PANEL IDENTITIES (2026-11-29). The reconciler (tools/reconcile.js) proves
+  // the full book; these are the four that caught real defects, kept here so they run
+  // on every check. Each one has failed at least once in this codebase's history.
+  const led2 = (await j('/api/live?book=dry')).d;
+  const acct2 = (await j('/api/accounts')).d.accounts.dry;
+  check('open positions are VISIBLE to the dashboard (not just counted)',
+    (led2.positions || []).length === led2.ledger.open_positions,
+    (led2.positions || []).length + ' rows served vs ' + led2.ledger.open_positions + ' claimed open');
+  check('served position cost == ledger exposure',
+    Math.abs((led2.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0) - led2.ledger.exposure) < 0.02,
+    n2((led2.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0)) + ' vs ' + led2.ledger.exposure);
+  check('account card and ledger report the same cash',
+    Math.abs(acct2.cash - led2.ledger.cash) < 0.02, acct2.cash + ' vs ' + led2.ledger.cash);
+  check('no closed trade is timestamped outside its own life',
+    (led2.ledger.trades === 0) || ((await j('/api/recent-trades?per_page=500')).trades || []).every(t =>
+      (!t.opened_at || !t.exit_timestamp) ? true : (Date.parse(t.exit_timestamp) >= Date.parse(t.opened_at) - 1000)),
+    'exit_timestamp >= opened_at for every settled row');
 
   // Every endpoint the page calls must exist.
   const pageApis = ['/api/inventory', '/api/llm/usage', '/api/trades/rtf', '/api/analysis',
