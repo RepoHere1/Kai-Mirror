@@ -232,17 +232,31 @@ while ($true) {
         if ($e.kind -eq 'SHADOW_OPEN') {
           Line 'DarkMagenta' ("SHADOW OPEN {0} {1} @{2} claimed={3} adj={4} [{5}]" -f $e.market_id, $e.side, $e.price, $e.claimed, $e.adjusted, $e.strategy)
         } else {
-          # OPERATOR SPEC (2026-11-07; color law 2026-11-11): a settled shadow
-          # keeps its full text, but the color IS the verdict - WIN prints
-          # GREEN, exactly like every other win of every kind on this tape
-          # (book CLOSE, LANE CLOSE); LOSS prints white. (Supersedes the
-          # 2026-11-10 true-color orange #FFB900 pick for shadow WINs.) A
-          # settle with no outcome/pnl is a sweep (market closed, no recorded
-          # result) - it gets real labels, never blank fields.
-          $outTxt = if ($e.outcome) { $e.outcome } else { 'SWEPT' }
+          # VERDICT FROM THE OUTCOME FIELD THAT ACTUALLY EXISTS (2026-11-29).
+          # server.js emits `outcome: exit_price > 0` - a BOOLEAN. The old line tested
+          # `-eq 'WIN'`, which was only ever true through PowerShell coercing the
+          # non-empty string 'WIN' to $true, and it then treated EVERYTHING else as
+          # "not a win". Two lies came out of one line:
+          #   1. a LOSING shadow printed WHITE - the operator saw them: "these tape
+          #      white losses ... should be red now". Wins were green, losses were the
+          #      same colour as the hourly banner.
+          #   2. the label was `if ($e.outcome) {..} else {'SWEPT'}`, and a loss is
+          #      `false`, so a losing row WITH a recorded pnl was printed as "SWEPT" -
+          #      which this tape defines as "market closed, NO RECORDED RESULT". The
+          #      tape was reporting an unknown where it had a number.
+          # COLOUR LAW 2026-11-29: red is money lost, here as everywhere. White survives
+          # only for a row that genuinely has no result, which is the one honest white.
+          # MONEY IS THE TIEBREAKER: a settled row carrying a pnl is not "swept" whatever
+          # the verdict field says, so pnl decides whenever the field is absent.
+          $isWin  = (($e.outcome -is [bool]) -and $e.outcome) -or ("$($e.outcome)" -eq 'WIN')
+          $isLoss = (($e.outcome -is [bool]) -and (-not $e.outcome)) -or ("$($e.outcome)" -eq 'LOSS')
+          if (-not $isWin -and -not $isLoss -and $null -ne $e.pnl) {
+            if ([double]$e.pnl -gt 0) { $isWin = $true } elseif ([double]$e.pnl -lt 0) { $isLoss = $true }
+          }
+          $outTxt = if ($isWin) { 'WIN' } elseif ($isLoss) { 'LOSS' } else { 'SWEPT' }
           $pnlTxt = if ($null -ne $e.pnl) { $e.pnl } else { 'n/a' }
           $shadowTxt = "SHADOW {0} {1} {2} @{3} pnl={4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, $pnlTxt, $e.strategy
-          $scol = if ($e.outcome -eq 'WIN') { 'Green' } else { 'White' }
+          $scol = if ($isWin) { 'Green' } elseif ($isLoss) { 'Red' } else { 'White' }
           Line $scol $shadowTxt
         }
       }

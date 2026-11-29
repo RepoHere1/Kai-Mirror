@@ -322,6 +322,29 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('both tape close lines have a flat (grey) outcome', threeWay >= 2,
     threeWay + ' three-way close colour(s) found (want >= 2)');
 
+  // (b2) THE SHADOW VERDICT (2026-11-29 operator: "these tape white losses ... should be
+  // red now"). server.js emits `outcome: exit_price > 0` - a BOOLEAN - while the tape
+  // tested `-eq 'WIN'`. That was true only via PowerShell coercing the non-empty string
+  // 'WIN' to $true, so: (i) every settled shadow printed WHITE including the wins, and
+  // (ii) a LOSING row carrying pnl=-1.50 was labelled "SWEPT", which this tape defines as
+  // "no recorded result" - an unknown where a number existed. Both are asserted against.
+  check('the shadow verdict no longer string-compares a boolean outcome field',
+    !/\$e\.outcome\s+-eq\s+'WIN'/.test(tapeSrc),
+    /\$e\.outcome\s+-eq\s+'WIN'/.test(tapeSrc) ? "still testing -eq 'WIN' against a boolean" : 'reads the boolean, falls back to pnl');
+  check('a losing shadow is labelled LOSS, not SWEPT',
+    /if \(\$isWin\) \{ 'WIN' \} elseif \(\$isLoss\) \{ 'LOSS' \} else \{ 'SWEPT' \}/.test(tapeSrc),
+    'verdict label derives from the same flags as the colour');
+  check('a losing shadow is painted red',
+    /\$scol = if \(\$isWin\) \{ 'Green' \} elseif \(\$isLoss\) \{ 'Red' \} else \{ 'White' \}/.test(tapeSrc),
+    'shadow loses red, wins green, unknown stays white');
+  // White is now legal ONLY for a genuinely unknown result and for the hourly banners.
+  // Any other white on the tape is a loss wearing the wrong colour. Checked per LINE: a
+  // backwards context window reads the wrong side of the banner text and cries wolf.
+  const whiteLines = tapeSrc.split(/\r?\n/).filter(l => /'White'/.test(l));
+  const badWhite = whiteLines.filter(l => !(/HOURLY REPORT|end hourly report|\$isLoss/.test(l)));
+  check('no tape line paints a loss white', badWhite.length === 0,
+    badWhite.length ? ('white used for: ' + badWhite.map(l => l.trim()).join(' || ')) : whiteLines.length + ' white line(s), all banner or genuine-unknown');
+
   // (c) THE WIN ENGINE'S THRESHOLDS ARE PINNED. These eight values are the doctrine that
   // produced WIN RATE 1; a change to any of them is a doctrine change and must be argued
   // with settled-row evidence in the commit message (see WIN_RATE_1.md section 4).

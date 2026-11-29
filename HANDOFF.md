@@ -38,6 +38,15 @@ Same pass, truth fixes the operator could see:
   EV/contract, a calibration warning, and even a **HALTED** lane (which is the safety
   system WORKING) all rendered red, as did flat +/-0.00 closes. Red is now `pnl < 0` and
   nothing else; flat is grey; information is yellow.
+* **and white was a lie too** (operator: *"these tape white losses ... should be red
+  now"*). A settled **SHADOW** printed `-eq 'WIN'` against server.js's *boolean* `outcome`
+  field, which was true only by PowerShell coercing the non-empty string `'WIN'` to `$true`
+  — so a **losing shadow printed WHITE**, the same colour as the hourly banner. And because
+  the label was `if ($e.outcome) {..} else {'SWEPT'}`, a loss (which is `false`) was printed
+  as **"SWEPT"** — this tape's word for *no recorded result* — while the row carried a real
+  `pnl`. The tape reported an unknown where it had a number. Losses are red now, honest
+  `LOSS`/`WIN` labels come from the boolean, `pnl` is the tiebreaker when the field is
+  absent, and **white survives only for a row that genuinely has no result**.
 * **the Certainty Scan panel "knew nothing about what's really going on"** because
   `z_survivors` is an **array** and was painted straight into a stat cell — it dumped a
   bare ticker list (`KXBTC15M-26NOV291645-45,KXETH15M-...`) and blanked when empty. Cells
