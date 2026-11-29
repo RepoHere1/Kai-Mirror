@@ -428,7 +428,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   </div>
 
   <div class="tile">
-    <div class="k">DRY balance</div>
+    <div class="k">DRY closed balance</div>
     <div class="v" id="tBalance">-</div>
     <div class="s" id="tBalanceAge">&middot; paper cash&hellip;</div>
   </div>
@@ -1479,6 +1479,13 @@ function paintLedger(led) {
     (led.execution || 'SIMULATED'));
   // Headline tiles are the ledger, never a snapshot recount.
   put('tBalance', money(led.cash));
+  // The headline tile says CLOSED, because that is what it is: settled money. The
+  // SPENDABLE figure (after paying for open positions) is printed beside it, because
+  // the pulse tape has always shown that one under the word BAL - and the two looked
+  // like a contradiction. See the MONEY MODEL note in ledgerStats().
+  put('tBalanceAge', (led.free_cash == null)
+    ? ('\u00b7 closed (settled) \u00b7 ledger #' + (led.seq || 0))
+    : ('\u00b7 free cash ' + money(led.free_cash) + ' after open positions \u00b7 ledger #' + (led.seq || 0)));
   put('tLivePos', led.open_positions == null ? '-' : led.open_positions);
   put('tExposure', money(led.exposure));
   put('tKalshiPnl', money(led.pnl), 'v ' + sgn(led.pnl));
@@ -1497,7 +1504,10 @@ function paintLedger(led) {
   put('dryOpenPos', led.open_positions == null ? '-' : led.open_positions);
   put('dryRealized', money(led.pnl));
   put('dryExposure', money(led.exposure));
-  put('tBalanceAge', '\u00b7 live ledger #' + (led.seq || 0));
+  // NOTE: tBalanceAge is written ONCE, at the top of this function, where it carries
+  // the spendable-cash figure. A second writer used to sit here and silently overwrite
+  // it with the ledger sequence (the same two-writers bug that hid the union split in
+  // the recent-trades header).
   const fund = $('dryFundPill');
   if (fund) {
     const ok = Number(led.cash || 0) >= 1;

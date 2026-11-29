@@ -144,6 +144,24 @@ async function j(p) {
     n2(livePos.reduce((a, p) => a + (Number(p.cost) || 0), 0)) + ' vs ' + led.exposure);
   check('positions count == ledger.open_positions', livePos.length === led.open_positions, livePos.length + ' vs ' + led.open_positions);
 
+  console.log('\n=== the money model: closed balance vs spendable cash ===');
+  check('each book: free_cash == closed_balance - deployed',
+    eq(lanes.free_cash, lanes.closed_balance - lanes.deployed) && eq(sc.free_cash, sc.closed_balance - sc.deployed),
+    'lanes ' + lanes.free_cash + ' vs ' + n2(lanes.closed_balance - lanes.deployed) +
+    ' | scanner ' + sc.free_cash + ' vs ' + n2(sc.closed_balance - sc.deployed));
+  check('ledger free_cash == closed_balance - exposure',
+    eq(led.free_cash, led.closed_balance - led.exposure),
+    led.free_cash + ' vs ' + n2(led.closed_balance - led.exposure));
+  check('closed_balance == starting + realized',
+    eq(led.closed_balance, led.starting_balance + led.pnl),
+    led.closed_balance + ' vs ' + n2(led.starting_balance + led.pnl));
+  // The tape prints the scanner book's SPENDABLE cash; the dashboard prints the union's
+  // CLOSED balance. They differ by the open cost - which is exactly why the operator saw
+  // two "balances" that never agreed. This binds them.
+  check('tape book balance == scanner free cash (closed - open)',
+    eq(Number(scan.book.balance), sc.free_cash),
+    scan.book.balance + ' vs ' + sc.free_cash);
+
   console.log('\n=== equity is an identity, not a vibe ===');
   check('equity >= cash (an open mark cannot be negative)', Number(led.equity) >= Number(led.cash) - 0.01,
     led.equity + ' vs ' + led.cash);

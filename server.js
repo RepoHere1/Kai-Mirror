@@ -1902,6 +1902,20 @@ function ledgerStats() {
   const sb = scannerBook() || {};
   const dryOpen = (dry.positions || []).length;
   const sbOpen = (sb.positions || []).length;
+  // MONEY MODEL, NAMED (2026-11-29). TWO different quantities were both called
+  // "balance":
+  //   closed_balance = starting + realized          <- what the settled book has earned
+  //   free_cash      = closed_balance - open cost   <- what is actually spendable
+  // The dashboard printed the first as "DRY balance" while the pulse tape printed the
+  // second as "BAL", so the operator saw two numbers that "never agree" and reported it.
+  // Both are correct; the difference is ALWAYS the money tied up in open positions, and
+  // that identity is now asserted by tools/reconcile.js.
+  const laneDeployed = deployed();
+  const scanDeployed = scannerDeployed();
+  const laneClosed = laneCash();
+  const scanClosed = scannerSettledCash();
+  const closedBal = Number((laneClosed + scanClosed).toFixed(2));
+  const freeCash = Number((closedBal - laneDeployed - scanDeployed).toFixed(2));
   return {
     seq: LEDGER_SEQ,
     at: new Date().toISOString(),
@@ -1926,8 +1940,8 @@ function ledgerStats() {
       win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : null,
     },
     books: {
-      lanes: { trades: (dry.closed || []).length, pnl: Number(dryRealized().toFixed(2)), cash: Number(laneCash().toFixed(2)), starting: Number(laneStarting().toFixed(2)), open: dryOpen, deployed: Number(deployed().toFixed(2)) },
-      scanner: { trades: scannerClosed().length, pnl: Number(scannerRealized().toFixed(2)), cash: Number(scannerSettledCash().toFixed(2)), starting: Number(sb.starting_balance || 0), open: sbOpen, deployed: Number(scannerDeployed().toFixed(2)) },
+      lanes: { trades: (dry.closed || []).length, pnl: Number(dryRealized().toFixed(2)), cash: Number(laneCash().toFixed(2)), starting: Number(laneStarting().toFixed(2)), open: dryOpen, deployed: Number(deployed().toFixed(2)), closed_balance: Number(laneClosed.toFixed(2)), free_cash: Number((laneClosed - laneDeployed).toFixed(2)) },
+      scanner: { trades: scannerClosed().length, pnl: Number(scannerRealized().toFixed(2)), cash: Number(scannerSettledCash().toFixed(2)), starting: Number(sb.starting_balance || 0), open: sbOpen, deployed: Number(scannerDeployed().toFixed(2)), closed_balance: Number(scanClosed.toFixed(2)), free_cash: Number((scanClosed - scanDeployed).toFixed(2)) },
     },
     // The chart is the same union ledger, in settlement order. The browser
     // never recounts: it renders this array.
@@ -1935,6 +1949,10 @@ function ledgerStats() {
     // CLOSED BALANCE ONLY (2026-11-28): settled money - start + closed P&L across
     // both books. No union of two capitals, no deployed-cash subtraction, no MTM.
     cash: Number(closedBalance().toFixed(2)),
+    // Both names for the same settled figure, plus the spendable one, so no reader has
+    // to guess which "balance" a number is (see the MONEY MODEL note above).
+    closed_balance: Number(closedBalance().toFixed(2)),
+    free_cash: freeCash,
     equity: Number((closedBalance() + openMark(dry.positions) + openMark(sb.positions || [])).toFixed(2)),
     exposure: Number((deployed() + (sb.positions || []).reduce((a, p) => a + (Number(p.cost) || 0), 0)).toFixed(2)),
     starting_balance: Number((Number(dry.starting_balance || 0)).toFixed(2)),

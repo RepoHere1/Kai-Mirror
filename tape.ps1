@@ -160,7 +160,7 @@ while ($true) {
         $knownClosed[$t.id] = $true
         $knownOpen.Remove($t.id) | Out-Null
         $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
-        Line $col ("CLOSE {0} in={1} out={2} qty={3} pnl={4} [{5}]  book bal `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, $t.pnl, $t.exit_reason, (BalTxt $nb.book.balance))
+        Line $col ("CLOSE {0} in={1} out={2} qty={3} pnl={4} [{5}]  scanner free cash `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, $t.pnl, $t.exit_reason, (BalTxt $nb.book.balance))
       }
     }
 
@@ -169,9 +169,14 @@ while ($true) {
     if ($null -ne $balRaw) {
       $bal = [double]$balRaw
       if (-not $balKnown) {
-        Line 'DarkYellow' ("BALANCE now known: `${0} (was unavailable)" -f [Math]::Round($bal,2))
+        Line 'DarkYellow' ("BALANCE now known (scanner, spendable): `${0}" -f [Math]::Round($bal,2))
       } elseif ($lastBal -ne $null -and [Math]::Abs($bal - $lastBal) -ge 0.05) {
-        Line 'Cyan' ("BAL `${0} -> `${1}  (pnl `${2})" -f [Math]::Round($lastBal,2), [Math]::Round($bal,2), (BalTxt $nb.book.pnl))
+        # NAMED BOOK + NAMED QUANTITY (2026-11-29): this is the SCANNER book's SPENDABLE
+        # cash (closed balance minus the cost of its open positions). The dashboard prints
+        # the CLOSED balance, which is larger by exactly that open cost - which is why the
+        # two "balances" never matched. Both are now labelled; the identity is asserted by
+        # tools/reconcile.js.
+        Line 'Cyan' ("BAL(scanner, spendable) `${0} -> `${1}  (realized `${2})" -f [Math]::Round($lastBal,2), [Math]::Round($bal,2), (BalTxt $nb.book.pnl))
       }
       $lastBal = $bal
       $balKnown = $true
