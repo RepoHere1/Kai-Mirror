@@ -1916,6 +1916,13 @@ function ledgerStats() {
   const scanClosed = scannerSettledCash();
   const closedBal = Number((laneClosed + scanClosed).toFixed(2));
   const freeCash = Number((closedBal - laneDeployed - scanDeployed).toFixed(2));
+  // INTERNAL CONSISTENCY (2026-11-29). `pnl` is PUBLISHED rounded to 2dp, but the ratios
+  // below were dividing the RAW float sum. The two disagreed at rounding boundaries, so a
+  // reader checking the panel's own arithmetic got a different answer than the panel: at
+  // $11.99 over 872 contracts the tile printed 1.37c while its own P&L implied 1.38c.
+  // A dashboard whose numbers cannot reproduce each other is lying about something - so
+  // every derived figure is now computed from the value that is actually displayed.
+  const pnlPub = Number(pnl.toFixed(2));
   return {
     seq: LEDGER_SEQ,
     at: new Date().toISOString(),
@@ -1923,16 +1930,18 @@ function ledgerStats() {
     source: 'server-authoritative union ledger (DRY + scanner; ALL NO archive excluded)',
     trades: rows.length, wins, losses: rows.length - wins,
     win_rate: rows.length ? Number((100 * wins / rows.length).toFixed(1)) : null,
-    pnl: Number(pnl.toFixed(2)),
+    pnl: pnlPub,
     // CENTS PER CONTRACT (fixed 2026-11-29). This divided P&L by the number of
     // TRADES while the UI labelled the result "cents/contract", so on a book averaging
     // ~10.8 contracts per trade it overstated the edge by ~11x: the dashboard showed
     // +52.28c when the true figure was +4.86c. Both bases are now returned under
     // honest names, with the contract count, so the number can always be re-derived.
+    // And since 2026-11-29 they divide the PUBLISHED pnl (pnlPub), not the raw float, so
+    //   cents_per_contract * contracts / 100 === the pnl the panel prints.
     contracts,
     contracts_per_trade: rows.length ? Number((contracts / rows.length).toFixed(2)) : null,
-    cents_per_contract: contracts ? Number((100 * pnl / contracts).toFixed(2)) : null,
-    cents_per_trade: rows.length ? Number((100 * pnl / rows.length).toFixed(2)) : null,
+    cents_per_contract: contracts ? Number((100 * pnlPub / contracts).toFixed(2)) : null,
+    cents_per_trade: rows.length ? Number((100 * pnlPub / rows.length).toFixed(2)) : null,
     fees: Number(fees.toFixed(2)),
     today: {
       trades: today.length, wins: tw,

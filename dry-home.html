@@ -1912,10 +1912,22 @@ function subAgo(iso) {
 function paintSubsystems(d) {
   const scan = d.scan || {}, lane = scan.lane || {}, cfg = (scan.cfg || {});
   // #1/#5 certainty scan
+  // ARRAY-AS-A-CELL FIX (2026-11-29). `z_survivors` is an ARRAY, and assigning an array
+  // to textContent renders its comma-JOINED contents - so this cell displayed a raw
+  // ticker dump ("KXBTC15M-26NOV291645-45,KXETH15M-...,KXHYPE15M-...,KXXRP15M-...") when
+  // it had entries and went BLANK when it was empty. The operator saw exactly that and
+  // said the panel "knows nothing about what's really going on". It shows a COUNT now.
   subSet('sub-cert-scanned', num(scan.scanned));
-  subSet('sub-cert-survivors', num(scan.z_survivors));
-  subSet('sub-cert-cands', num(scan.candidates ? scan.candidates.length : 0));
+  subSet('sub-cert-survivors', num((scan.z_survivors || []).length));
+  subSet('sub-cert-cands', num((scan.candidates || []).length));
   subSet('sub-cert-entries', num(lane.entries));
+  // WHY nothing was chosen: the scan already returns a per-market reason in `seen`
+  // (e.g. every market "outside expiry window"), and the panel was throwing that away.
+  // A read-only validator that says "no candidate" and not WHY is not a validator.
+  const why = {};
+  for (const s2 of (scan.seen || [])) { const w = String(s2.why || 'unknown'); why[w] = (why[w] || 0) + 1; }
+  const whyTxt = Object.keys(why).sort((a, b) => why[b] - why[a]).slice(0, 2)
+    .map(w => why[w] + ' ' + w).join(' \u00b7 ');
   subSet('sub-cert-minz', num(cfg.min_z));
   subSet('sub-cert-snz', num(cfg.sniper_min_z));
   subSet('sub-cert-snt', num(cfg.sniper_max_tau_sec));
@@ -1924,7 +1936,8 @@ function paintSubsystems(d) {
   const hbm = (lane.heartbeat ? Math.max(0, Math.round((Date.now() - new Date(lane.heartbeat).getTime()) / 1000)) : null);
   subSet('sub-cert-proof', 'proof: ' + (lane.heartbeat ? 'beat ' + hbm + 's ago' : 'never')
     + ' \u00b7 ' + num(lane.last_scan && lane.last_scan.scanned) + ' scanned'
-    + (lane.last_skip ? ' \u00b7 ' + String(lane.last_skip).slice(0, 60) : ''));
+    + (whyTxt ? ' \u00b7 why none: ' + whyTxt : '')
+    + (lane.last_skip ? ' \u00b7 ' + String(lane.last_skip).slice(0, 50) : ''));
   const body = $('sub-cert-body');
   if (body) {
     const cands = (scan.candidates || []).slice(0, 6);

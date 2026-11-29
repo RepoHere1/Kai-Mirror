@@ -1,4 +1,18 @@
 {
   "$schema": "https://app.kilo.ai/config.json",
-  "snapshot": false
+  "snapshot": false,
+  "mcpServers": {
+    "kalshi": {
+      "type": "streamableHttp",
+      "url": "https://api.elections.kalshi.com/mcp",
+      "disabled": false,
+      "autoApprove": [
+        "search_markets",
+        "get_event_odds",
+        "get_market",
+        "get_market_orderbook",
+        "get_market_links"
+      ]
+    }
+  }
 }

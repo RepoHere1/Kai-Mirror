@@ -159,7 +159,10 @@ while ($true) {
       if (-not $knownClosed[$t.id]) {
         $knownClosed[$t.id] = $true
         $knownOpen.Remove($t.id) | Out-Null
-        $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
+        # RED MEANS MONEY LOST (2026-11-29 operator: "anything now red be different and
+        # make any loss be red instead"). This painted a FLAT close (+/-0.00) red as if
+        # it were a loss; flat is now grey. Red is reserved for pnl < 0 across the tape.
+        $col = if ([double]$t.pnl -gt 0) { 'Green' } elseif ([double]$t.pnl -lt 0) { 'Red' } else { 'DarkGray' }
         Line $col ("CLOSE {0} in={1} out={2} qty={3} pnl={4} [{5}]  scanner free cash `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, $t.pnl, $t.exit_reason, (BalTxt $nb.book.balance))
       }
     }
@@ -205,7 +208,7 @@ while ($true) {
       $key = "$($t.market_id)|$($t.exit_timestamp)|$($t.entry_price)|$($t.pnl)"
       if (-not $knownRT[$key]) {
         $knownRT[$key] = $true
-        $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
+        $col = if ([double]$t.pnl -gt 0) { 'Green' } elseif ([double]$t.pnl -lt 0) { 'Red' } else { 'DarkGray' }
         Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} pnl={5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, $t.pnl, $t.exit_reason)
       }
     }
@@ -296,7 +299,7 @@ while ($true) {
       $okBk = @($warm | Where-Object { $_.status -ne 'overstated' })
       $worst = $null
       foreach ($bkt in $warm) { if ($null -eq $worst -or [double]$bkt.bias -gt [double]$worst.bias) { $worst = $bkt } }
-      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'Red' } else { 'Green' }
+      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'DarkYellow' } else { 'Green' }
       $wtxt = 'no warm buckets (n>=20) yet'
       if ($worst) { $wtxt = ("worst {0}: model {1} real {2} (n={3})" -f $worst.bucket, [Math]::Round([double]$worst.center,2), [Math]::Round([double]$worst.realized,2), $worst.n) }
       HourLine $vcol ("VACCINE {0} warm buckets | {1} overstated / {2} ok | {3} | shadows {4} pending" -f $warm.Count, $over.Count, $okBk.Count, $wtxt, $(if ($null -ne $cal.pending_shadows_n) { $cal.pending_shadows_n } elseif ($null -ne $cal.pending_shadows -and $cal.pending_shadows -isnot [array]) { $cal.pending_shadows } else { 0 }))
@@ -309,7 +312,11 @@ while ($true) {
       $evTxt = '?'
       if ($null -ne $ev) { $evTxt = [Math]::Round([double]$ev, 3) }
       elseif ($hv.stats.settled -eq 0) { $evTxt = 'n/a (0 settled)' }   # honest: nothing measured yet, not unknown
-      $hcol = if ($null -eq $ev) { 'DarkYellow' } elseif ([double]$ev -gt 0) { 'Green' } else { 'Red' }
+      # HONEST COLOURS (2026-11-29): a negative EXPECTANCY READING is information, not a
+      # loss - it is not money that left the book, so it is no longer red. Green = the
+      # measured EV is positive, DarkYellow = negative/unknown. Red is reserved for
+      # settled trades that lost money (see the CLOSE lines).
+      $hcol = if ($null -eq $ev) { 'DarkYellow' } elseif ([double]$ev -gt 0) { 'Green' } else { 'DarkYellow' }
       HourLine $hcol ("HARVEST {0} open | bids {1} filled {2} settled {3} wins {4} | EV/contract {5}" -f $hv.open_positions, $hv.stats.intents, $hv.stats.filled, $hv.stats.settled, $hv.stats.wins, $evTxt)
     }
     # REHAB v2, on the tape (operator commission 2026-11-10): DNA-revamp system
@@ -327,7 +334,10 @@ while ($true) {
           if ($r.dna) { $t += (" DNA e>={0} p[{1},{2}]" -f $r.dna.edge_bar, $r.dna.price_min, $r.dna.price_max) }
           if ($null -ne $r.cohort_n -and $r.cohort_n -gt 0) { $t += (" n={0} ev={1}" -f $r.cohort_n, $r.cohort_ev) }
           if ($r.status -eq 'halted') {
-            $rhcol = 'Red'
+            # A HALTED lane is the safety system WORKING - it is not a loss, so it is no
+            # longer red (2026-11-29 operator). Yellow = the lane is being held back on
+            # measured evidence.
+            $rhcol = 'Yellow'
             if ($r.halt_reason) { $t += (" [{0}]" -f $r.halt_reason) }
           }
           $rhTxt += $t

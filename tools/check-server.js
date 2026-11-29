@@ -274,6 +274,72 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('every endpoint the dashboard calls answers 200', badApis.length === 0,
     badApis.length ? badApis.join(', ') : pageApis.length + ' endpoints ok');
 
+  // ============ WIN RATE 1 (2026-11-29) ============
+  // Three guards that protect the things this session actually fixed and the doctrine
+  // that produced the 78.3% book. See WIN_RATE_1.md for the reasoning; these are the
+  // mechanical half of it so a future edit cannot drift silently.
+  const fsx = require('fs');
+  const pathx = require('path');
+  const root = pathx.join(__dirname, '..');
+
+  // (a) NO RAW ARRAY IS PAINTED INTO A STAT CELL. `z_survivors` is an array; assigning
+  // it to textContent dumps its comma-joined contents (the operator saw a bare ticker
+  // list "KXBTC15M-26NOV291645-45,KXETH15M-..." in the z-survivors cell) and the cell
+  // goes blank when the array is empty. Cells take SCALARS.
+  // Only the fields that ARE arrays are flagged. `*.entries` and `*.trades` are COUNT
+  // fields in this codebase (the certainty panel's `lane.entries`, the lottery's
+  // `lot.entries`), and a guard that cries wolf on a correct scalar gets switched off by
+  // the next person - so this stays narrow and true: the shipped defect was z_survivors
+  // and candidates, both real arrays.
+  const arrayIntoCell = [...inlineJs.matchAll(/subSet\(\s*'([\w-]+)'\s*,\s*num\(\s*([\w.]+)\s*\)\s*\)/g)]
+    .filter(m => /\.(z_survivors|candidates|seen|survivors)$/.test(m[2]))
+    .map(m => m[1] + ' <- ' + m[2]);
+  check('no raw array is painted into a stat cell (use .length)',
+    arrayIntoCell.length === 0,
+    arrayIntoCell.length ? ('found: ' + arrayIntoCell.join(', ')) : 'all list cells count with .length');
+  const certWired = /subSet\('sub-cert-survivors',\s*num\(\(scan\.z_survivors \|\| \[\]\)\.length\)\)/.test(inlineJs)
+    && /subSet\('sub-cert-cands',\s*num\(\(scan\.candidates \|\| \[\]\)\.length\)\)/.test(inlineJs);
+  check('the certainty panel counts survivors and candidates', certWired,
+    certWired ? 'z-survivors and candidates both show counts' : 'certainty panel still paints a list');
+  // ...and it states WHY nothing was chosen instead of a bare "no candidate".
+  const whyWired = /why none:/.test(inlineJs);
+  check('the certainty panel explains why no candidate was chosen', whyWired,
+    whyWired ? "proof line carries the scan's own reasons" : 'no reason surfaced');
+
+  // (b) RED MEANS MONEY LOST, NOTHING ELSE (operator order 2026-11-29: "anything now red
+  // be different and make any loss be red instead"). A negative EV reading, a calibration
+  // warning and a HALTED lane are all information or protection - none of them is money
+  // that left the book - so none of them may paint red.
+  const tapeSrc = fsx.readFileSync(pathx.join(root, 'tape.ps1'), 'utf8');
+  const redForNonLoss = [
+    [/else\s*\{\s*'Red'\s*\}\s*$/m, "a bare else { 'Red' } branch"],
+    [/= if \([^)]*\) \{ 'Green' \} else \{ 'Red' \}/, 'a two-way Green/Red with no flat case'],
+    [/'Red'[\s\S]{0,80}halted/, 'red for a halted lane'],
+  ].filter(([re3]) => re3.test(tapeSrc)).map(([, label]) => label);
+  check('the tape paints red only for a loss', redForNonLoss.length === 0,
+    redForNonLoss.length ? ('found: ' + redForNonLoss.join(' | ')) : 'no non-loss red branch');
+  const threeWay = (tapeSrc.match(/if \(\[double\]\$[\w.]+ -gt 0\) \{ 'Green' \} elseif \(\[double\]\$[\w.]+ -lt 0\) \{ 'Red' \} else \{ 'DarkGray' \}/g) || []).length;
+  check('both tape close lines have a flat (grey) outcome', threeWay >= 2,
+    threeWay + ' three-way close colour(s) found (want >= 2)');
+
+  // (c) THE WIN ENGINE'S THRESHOLDS ARE PINNED. These eight values are the doctrine that
+  // produced WIN RATE 1; a change to any of them is a doctrine change and must be argued
+  // with settled-row evidence in the commit message (see WIN_RATE_1.md section 4).
+  const srvSrc = fsx.readFileSync(pathx.join(root, 'server.js'), 'utf8');
+  const pinned = [
+    ['min_z: 0.5', /min_z:\s*0\.5/, 'not-near-money floor'],
+    ['price_min: 0.72', /price_min:\s*0\.72/, 'lottery band floor'],
+    ['price_max: 0.90', /price_max:\s*0\.90/, 'lottery band ceiling'],
+    ['min_margin: 0.02', /min_margin:\s*0\.02/, '2c margin gate'],
+    ['vaccine_min_edge: 0.02', /vaccine_min_edge:\s*0\.02/, 'VACCINE expectancy gate'],
+    ['max_feed_age_ms: 10000', /max_feed_age_ms:\s*10000/, 'distance trade, not a race'],
+    ['cooldown 6h', /cooldown_ms:\s*6 \* 3600 \* 1000/, 'no re-pricing churn'],
+    ['vol_multiplier: 1.8', /vol_multiplier:\s*1\.8/, 'deliberate pessimism'],
+  ];
+  const drifted = pinned.filter(([, re4]) => !re4.test(srvSrc)).map(([label]) => label);
+  check('WIN RATE 1 doctrine values are unchanged', drifted.length === 0,
+    drifted.length ? ('DRIFTED: ' + drifted.join(', ') + ' - see WIN_RATE_1.md before changing') : pinned.length + ' engine thresholds pinned');
+
   console.log('\n================ ' + pass + ' passed, ' + fail + ' failed ================');
   if (fail) console.log('failures: ' + failures.join(', '));
   process.exit(fail ? 1 : 0);
