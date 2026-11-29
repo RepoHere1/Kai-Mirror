@@ -6,6 +6,84 @@ complete memory. Read both top to bottom before touching anything.**
 
 ---
 
+## SESSION ADDENDUM 2026-11-29 ~08:45Z — THE 429 PROBLEM, actually solved (it was never the rate limit)
+
+Operator: *"think of anything to solve this absurd problem and fix it."* The absurdity
+was real: the pacer was arithmetically under budget (80 tokens/s against a 200/s
+account Read budget), the breaker was closed most of the time, and yet
+`_total_trips` reached **27 in 32 minutes** with `x-ratelimit-remaining` at 14-47 of 600
+when it tripped. The fix was NOT a tuning of the pacer. It was **finding who was
+spending the budget**, which took telemetry that did not exist.
+
+**First, instrument.** `PACER` now keeps per-route token accounting
+(`/api/health -> kalshi_rate.pacer.by_route`) and honours `opts.label`, so a caller can
+attribute its own spend. Without this, every previous attempt at this problem was a
+guess. The first reading was decisive: **`GET /markets` = 91% of all token spend.**
+
+**Then the four real consumers (all found by that telemetry, in order of size):**
+
+1. **`fetchOptionsChain` (server.js) - ~90 tokens/s, the largest.** `engineTick` runs
+   every 2s and called it once per RUNNING LANE, on its OWN 5-second cache. Nine lanes
+   x 50 tokens / 5s = the entire budget, continuously - and it was pure duplication:
+   `activeQuote` fetches the SAME series in the SAME tick through `marketsForSeries`.
+   It now delegates to that shared cached snapshot and costs **zero** extra requests.
+2. **`series_kind.js` sweep - ~66 tokens/s.** 10 series per coin x 4 coins every 30s,
+   purely for rename detection, whose own doctrine says "found **within minutes**".
+   Cadence 30s -> 180s, slice trimmed, per-series cache aligned to the sweep.
+3. **Two canon buckets per series.** `series:8` (lane ticks) and `series:300` (ladder
+   scans) never shared a cache entry, so every series was fetched TWICE per TTL window
+   - and `GET /markets` costs the **same 50 tokens at either limit**. Now ONE canonical
+   limit per series (`SERIES_LIMIT = 300`) with per-caller slicing, TTL 30s -> 120s
+   (strikes/close times change when a contract ROLLS; the live book comes from the
+   WebSocket via `quote_stream`).
+4. **`quoteForTicker` - 2-second cache TTL** on a contract-STATUS read, per held
+   position, per tick. Now 20s.
+
+**Then the safety holes, so this class of bug cannot recur:**
+- **No-bypass pacer.** `take()` used to give up after 20s and let the caller request
+  WITHOUT paying a token: **38 such "overruns"** were measured. A request now pays or
+  is REJECTED (`e.paced`, fail fast into the caches). Nothing leaves this process
+  unpaid. `get()` stops its fallback chain on a paced-out rejection too.
+- **One pacer bucket per real endpoint.** Signed (account) and unsigned (per-IP) paths
+  each had their own FULL-SIZE bucket, so a signed burst plus an unsigned fallback
+  could emit twice the ceiling intended. Now collapsed to `kalshi` / `demo`.
+- **Zero-burst cold start.** A new bucket starts EMPTY, so a boot cannot fire an
+  instant clump into the shared bucket; the warm-up drains at exactly the refill rate.
+- **Proportionate breaker recovery.** `x-ratelimit-reset` (Kalshi's own "seconds until
+  the bucket is full", measured ~2.8s) is now preferred over our flat guess, and an
+  exchange hint may SHORTEN the cooloff. Cooloffs went from `10s -> 20s -> 40s -> 80s
+  -> 160s -> 300s` to **`3s -> 6s -> 12s`, then the scope closes**. A three-second
+  collision used to cost an 80-second lane outage; that asymmetry WAS the absurdity.
+
+**Isolation tests (the key was never the problem):** with the mirror STOPPED, 20 signed
+`/markets` at 1 req/s => 20/20 OK, and a harder run of 21 at 3 req/s = **150 tokens/s**
+=> **21/21 OK**. The account absorbs far more than our ceiling; it was always our own
+bursts and our own duplication.
+
+**Result (measured, not asserted):**
+- steady spend **~85 tokens/s -> 2.26 tokens/s** (a 35x cut; ~1% of the budget).
+- **`_total_trips = 0`** across a full boot and the soak; the breaker snapshot has NO
+  scopes open at all; `overruns = 0`; the single `kalshi` bucket sits FULL at 240/240.
+- engine unaffected: certainty scans 44 markets, ledger keeps trading (53 closed, 81.1%
+  WR), WebSocket holds ~1069 live tickers with a last-good quote 0.6s old.
+- `tools/check-server.js` **37/37**, `node --test` **23/23**.
+
+**Knobs:** `KAI_KALSHI_TPS` (200), `KAI_KALSHI_BUCKET` (600), `KAI_KALSHI_SAFETY`
+(0.4), `KAI_KALSHI_MAX_WAIT_MS` (45000).
+**Diagnostics:** `/api/health -> kalshi_rate` (`pacer.by_route` top spenders,
+`breaker._last_429` with the raw rate-limit headers, `hosts` = live bucket levels).
+**Before changing any number here, read `by_route` first.**
+
+**One measured non-bug, recorded so nobody "fixes" it again:** a 15-minute series
+exposes exactly **ONE** open market at a time (KXBTC15M: fetched=1, strike 59270.75
+while spot was ~59368, settling in ~107s). The 15m lanes reporting "no coherent open
+market" is the fair-value band [0.05, 0.95] correctly refusing a contract spot has
+already decided. It is NOT starvation - do not go looking for a depth bug there (the
+first version of this note claimed one; the measurement retracted it).
+
+---
+
+
 ## SESSION ADDENDUM 2026-11-29 ~07:40Z — DASHBOARD TRUTH AUDIT (`dry-home.html`, `server.js`, `tools/check-server.js`)
 
 Operator: *"the html cards charts and stats win percent etc are still lies, audit the

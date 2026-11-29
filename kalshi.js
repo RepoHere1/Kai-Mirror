@@ -189,8 +189,17 @@ const RATE_BREAKER = {
   },
   open(scope, retryAfterMs) {
     const s = this.scopes[scope] || (this.scopes[scope] = { until: 0, cooloff: 0, trips: 0 });
-    const hint = Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? Math.min(retryAfterMs, this.MAX_MS) : 0;
-    s.cooloff = Math.max(hint, s.cooloff > 0 ? Math.min(s.cooloff * 2, this.MAX_MS) : this.BASE_MS);
+    // FLOOR 1.5s (never probe straight back into the same window), CEILING MAX_MS.
+    const hint = Number.isFinite(retryAfterMs) && retryAfterMs > 0
+      ? Math.min(Math.max(retryAfterMs, 1500), this.MAX_MS) : 0;
+    const escalated = s.cooloff > 0 ? Math.min(s.cooloff * 2, this.MAX_MS) : 0;
+    // RECOVERY (2026-11-29): an exchange-supplied hint now WINS even when it is
+    // SHORTER than our own default. Kalshi's x-ratelimit-reset reports when the bucket
+    // refills (~2.8s measured) and a collision needs a SIP of the bucket, not all of
+    // it. The old rule - Math.max(hint, BASE_MS=10s) and doubling to 5 minutes -
+    // turned a THREE-SECOND collision into an 80-second lane outage. That was the
+    // absurd part of this problem: the recovery cost dwarfed the fault.
+    s.cooloff = hint > 0 ? Math.max(hint, escalated) : (escalated || this.BASE_MS);
     s.trips++; this.trips_total = (this.trips_total || 0) + 1;
     s.until = Date.now() + Math.round(s.cooloff * (0.9 + Math.random() * 0.2)); // jitter: no synchronized probes
     try { console.warn('[rate-breaker] OPEN ' + scope + ' for ' + Math.round(s.cooloff / 1000) + 's (trip ' + s.trips + ')'); } catch (e) { }
@@ -248,35 +257,72 @@ function note429(scope, label, r, parsed) {
 // calls. We now spend tokens, at a safety fraction of the measured budget, so an
 // overrun is arithmetically impossible.
 // Tunables: KAI_KALSHI_TPS (default 200), KAI_KALSHI_BUCKET (default 600),
-// KAI_KALSHI_SAFETY (default 0.4). The safety fraction defaults LOW because the
-// budget is ACCOUNT-wide, not per-process: the LIVE book signs with the same key
-// from its own process (pid on port 8788) and needs room for its own ladders and
-// its order placement. 0.4 leaves the LIVE book ~120 tokens/s of the 200.
+// KAI_KALSHI_SAFETY (default 0.25 = 50 tokens/s). The safety fraction is LOW and
+// deliberately so: after the 2026-11-29 root-cause fix the mirror's STEADY demand is
+// ~2.3 tokens/s, so a 50 tokens/s ceiling costs nothing in normal operation and only
+// slows the cold-start warm-up - which is exactly where a burst was colliding with
+// the LIVE book's own spend on the shared key (pid on port 8788) and tripping the
+// breaker. The ceiling exists only to accelerate warm-up; the boot is not latency
+// critical, so the cheap, safe trade is headroom over speed.
 // ---------------------------------------------------------------------------
 const PACER = {
   TPS: Math.max(10, Number(process.env.KAI_KALSHI_TPS) || 200),       // read tokens/s
   BUCKET: Math.max(50, Number(process.env.KAI_KALSHI_BUCKET) || 600),  // read bucket tokens
-  SAFETY: Math.min(1, Math.max(0.1, Number(process.env.KAI_KALSHI_SAFETY) || 0.4)),
+  SAFETY: Math.min(1, Math.max(0.1, Number(process.env.KAI_KALSHI_SAFETY) || 0.25)),
   buckets: {},   // scope -> { tokens, at }
+  byRoute: {},   // 'GET /markets' -> { n, tokens }: WHERE the whole budget goes
+  MAX_WAIT_MS: Math.max(1000, Number(process.env.KAI_KALSHI_MAX_WAIT_MS) || 45000),
   waits: 0,
   overruns: 0,
   reqs: 0,       // requests released
   spent: 0,      // tokens spent since boot
   refill() { return this.TPS * this.SAFETY; },
   cap() { return this.BUCKET * this.SAFETY; },
+  // Per-route spend accounting. The 429 forensics say WHAT tripped; only this says
+  // where the whole budget is being spent - and without it, any attempt to fix a
+  // rate problem is a guess.
+  note(label, tokens) {
+    const r = this.byRoute[label] || (this.byRoute[label] = { n: 0, tokens: 0 });
+    r.n++; r.tokens += tokens;
+  },
+  // ONE BUCKET PER REAL ENDPOINT (2026-11-29). Signed calls drain the account's Read
+  // budget and unsigned calls drain the shared per-IP budget - two different pools at
+  // Kalshi, but both are OUR spend, and the old code handed each its own FULL-SIZE
+  // bucket. A signed burst plus an unsigned fallback could therefore spend twice the
+  // ceiling we intended. Collapsing them caps the TOTAL this process can emit, which
+  // is the only number that matters when the key is shared with the LIVE book.
+  bucketKey(scope) {
+    return /demo-api\.kalshi\.co/.test(scope) ? 'demo' : 'kalshi';
+  },
+  // NO-BYPASS INVARIANT (2026-11-29). This used to give up after 20s and let the
+  // caller make the request WITHOUT paying a token. Every one of those "overruns"
+  // was an unpaced request straight into the account's bucket - the exact thing the
+  // pacer exists to prevent, and the reason 27 breaker trips happened across 32
+  // minutes of otherwise orderly 78 tokens/s spend. A request now either pays or is
+  // REJECTED (fail fast; the caches serve the last good value). Nothing leaves this
+  // process unpaid.
   async take(scope, cost) {
     const c = Math.max(1, Number(cost) || 10);
-    const b = this.buckets[scope] || (this.buckets[scope] = { tokens: this.cap(), at: Date.now() });
+    // ZERO-BURST COLD START: a new bucket begins EMPTY, so a boot cannot fire an
+    // instantaneous clump of requests into the shared account bucket. The warm-up
+    // then drains at exactly the refill rate. (Starting full let the first tick emit
+    // ~5 market fetches at once, which is what tipped the shared bucket over and
+    // tripped the breaker during every boot.)
+    const bk = this.bucketKey(scope);
+    const b = this.buckets[bk] || (this.buckets[bk] = { tokens: 0, at: Date.now() });
     const start = Date.now();
     for (;;) {
       const now = Date.now();
       const add = ((now - b.at) / 1000) * this.refill();
       if (add > 0) { b.tokens = Math.min(this.cap(), b.tokens + add); b.at = now; }
       if (b.tokens >= c) { b.tokens -= c; this.reqs++; this.spent += c; return true; }
-      // The wait is bounded so a cold start degrades into a slower warm-up
-      // instead of a hung lane tick; the breaker still guards the key if the
-      // measured budget ever turns out to be wrong.
-      if (Date.now() - start > 20000) { this.overruns++; return false; }
+      if (Date.now() - start > this.MAX_WAIT_MS) {
+        this.overruns++;
+        const e = new Error('paced out: ' + scope + ' needs ' + c + ' tokens, has ' +
+          b.tokens.toFixed(1) + ' after waiting ' + Math.round((Date.now() - start) / 1000) + 's');
+        e.paced = true; e.status = 429;
+        throw e;
+      }
       this.waits++;
       const need = Math.ceil(((c - b.tokens) / this.refill()) * 1000);
       await new Promise(r => setTimeout(r, Math.max(25, Math.min(need, 250))));
@@ -289,7 +335,10 @@ const PACER = {
       const b = this.buckets[h];
       hosts[h] = { tokens: Number(Math.min(this.cap(), b.tokens + ((now - b.at) / 1000) * this.refill()).toFixed(1)) };
     }
-    return { tps: this.TPS, bucket: this.BUCKET, safety: this.SAFETY, effective_tps: Math.round(this.refill()), waits: this.waits, overruns: this.overruns, reqs: this.reqs, spent_tokens: this.spent, hosts };
+    const byRoute = Object.entries(this.byRoute)
+      .map(([k, v]) => ({ route: k, n: v.n, tokens: v.tokens }))
+      .sort((a, b) => b.tokens - a.tokens).slice(0, 8);
+    return { tps: this.TPS, bucket: this.BUCKET, safety: this.SAFETY, effective_tps: Math.round(this.refill()), waits: this.waits, overruns: this.overruns, reqs: this.reqs, spent_tokens: this.spent, by_route: byRoute, hosts };
   },
 };
 
@@ -359,7 +408,9 @@ async function raw(acctName, method, route, opts) {
   }
   // OUTBOUND PACER: hold this call under the scope's rate ceiling before we
   // touch the network. This is what prevents the storm in the first place.
-  await PACER.take(bScope, endpointCost(method, route));
+  const callCost = endpointCost(method, route);
+  await PACER.take(bScope, callCost);
+  PACER.note((opts && opts.label) ? opts.label : (method + ' ' + route), callCost);
   for (const st of strategiesToTry) {
     const ts = Math.floor(Date.now() / 1000).toString();
     // 2026-11-28 (permanent 429 fix): sign EVERYTHING except the explicit
@@ -403,9 +454,16 @@ async function raw(acctName, method, route, opts) {
     // the storm. Trip the breaker; the cooloff paces the next attempt for
     // every caller at once.
     if (r.status === 429) {
+      // Kalshi sends the real answer in headers: retry-after when it means "wait",
+      // and x-ratelimit-reset = seconds until the bucket is FULL again. Prefer
+      // whichever is present so the cooloff matches reality instead of our guess.
       const raHdr = parseInt(r.headers.get('retry-after') || '', 10);
       const raBody = (parsed && parsed.retry_after != null) ? parseInt(parsed.retry_after, 10) : NaN;
-      const raMs = Math.max(0, ((Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (Number.isFinite(raBody) ? raBody : 0)) * 1000));
+      const resetSec = parseFloat(r.headers.get('x-ratelimit-reset') || '');
+      const raSec = (Number.isFinite(raHdr) && raHdr > 0) ? raHdr
+        : ((Number.isFinite(raBody) && raBody > 0) ? raBody
+          : ((Number.isFinite(resetSec) && resetSec > 0) ? resetSec : 0));
+      const raMs = Math.max(0, raSec * 1000);
       note429(bScope, method + ' ' + route + ' ' + JSON.stringify(query), r, parsed);
       RATE_BREAKER.open(bScope, raMs);
       break;
@@ -549,7 +607,9 @@ async function publicGet(route, query) {
     e.status = 429; e.breaker = true;
     throw e;
   }
-  await PACER.take(scope, endpointCost('GET', route));
+  const pubCost = endpointCost('GET', route);
+  await PACER.take(scope, pubCost);
+  PACER.note('GET ' + route + ' (unsigned)', pubCost);
   let r;
   try {
     r = await fetch(url, { headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(15000) });
@@ -563,7 +623,11 @@ async function publicGet(route, query) {
     if (r.status === 429) {
       const raHdr = parseInt(r.headers.get('retry-after') || '', 10);
       const raBody = (parsed && parsed.retry_after != null) ? parseInt(parsed.retry_after, 10) : NaN;
-      const raMs = Math.max(0, ((Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (Number.isFinite(raBody) ? raBody : 0)) * 1000));
+      const resetSec = parseFloat(r.headers.get('x-ratelimit-reset') || '');
+      const raSec = (Number.isFinite(raHdr) && raHdr > 0) ? raHdr
+        : ((Number.isFinite(raBody) && raBody > 0) ? raBody
+          : ((Number.isFinite(resetSec) && resetSec > 0) ? resetSec : 0));
+      const raMs = Math.max(0, raSec * 1000);
       note429(scope, 'GET ' + route + qs + ' (unsigned)', r, parsed);
       RATE_BREAKER.open(scope, raMs);
     }
@@ -598,8 +662,10 @@ async function get(route, opts) {
     } catch (e) {
       liveErr = e;
       // A breaker trip means the KEY budget is exhausted; the unsigned path
-      // shares this IP and would only deepen the storm.
-      if (e && e.breaker) throw e;
+      // shares this IP and would only deepen the storm. A PACED-OUT rejection
+      // means we refused to spend an unpaid request, so the fallback chain must
+      // stop here too - otherwise the pacing was pointless.
+      if (e && (e.breaker || e.paced)) throw e;
     }
     // UNSIGNED FALLBACK - only when the signature itself failed (401/403), i.e.
     // no key is usable for this route. Kept so the mirror degrades instead of

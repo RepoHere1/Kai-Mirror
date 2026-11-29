@@ -1457,56 +1457,48 @@ function recordFact(q) {
   return q;
 }
 
-// Options chain cache - full chain per series (8 depths) for cross-expiry/term structure
-// Key: series, Value: { at, markets: [all strikes], source, host }
-const optionsChainCache = new Map();
-const OPTIONS_CHAIN_TTL = 5000; // 5 seconds
-
+// Options chain - the brain's per-lane view of the series.
+// DELEGATED (2026-11-29): this used to fetch /markets for the series on its OWN
+// 5-second cache, once per RUNNING LANE PER ENGINE TICK. That is ~9 calls / 5s =
+// ~90 tokens/s of the account's 200/s Read budget - the single largest consumer in
+// the process, and it bought nothing: activeQuote fetches the SAME series in the
+// SAME tick through marketsForSeries, so every brain evaluation paid twice for one
+// answer. The chain is now the shared cached series snapshot (120s static TTL, live
+// book from the WebSocket), so it costs ZERO extra requests.
 async function fetchOptionsChain(series) {
-  const key = 'chain:' + series;
-  const hit = optionsChainCache.get(key);
-  if (hit && Date.now() - hit.at < OPTIONS_CHAIN_TTL) return hit;
-  try {
-    const r = await kalshi.get('/markets', { query: { limit: 20, status: 'open', series_ticker: series }, ttlMs: 1500 });
-    const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
-    // Sort by strike for easy access
-    ms.sort((a, b) => (a.strike || 0) - (b.strike || 0));
-    for (const q of ms) recordFact(quote_stream.apply(q));
-    const out = { at: Date.now(), markets: ms, source: r.source, host: r.host, ms: r.ms, fetched_at: r.at };
-    optionsChainCache.set(key, out);
-    return out;
-  } catch (e) {
-    const out = { at: Date.now(), markets: [], source: 'error', error: String(e.message || e), ms: null };
-    optionsChainCache.set(key, out);
-    return out;
-  }
+  const res = await marketsForSeries(series, 60);
+  const ms = (res.markets || []).slice().sort((a, b) => (a.strike || 0) - (b.strike || 0));
+  return { at: res.at, markets: ms, source: res.source, host: res.host, ms: res.ms, fetched_at: res.fetched_at, error: res.error };
 }
 
-// CANONICAL FETCH LIMIT (2026-11-28 - the permanent 429 fix, part 2). The cache
-// key used to be series+':'+limit, so ONE series was fetched under four
-// different keys (5 for activeQuote, 8 for the lane tick, 40 for certainty, 300
-// for the lottery/whale scan) = 4x the upstream requests for the SAME data. The
-// limit is now snapped to two buckets and the result is SLICED per caller, so
-// every caller of a series shares a single fetch.
-const CANON_LIMIT_SHALLOW = 8;
-const CANON_LIMIT_DEEP = 300;
-function canonLimit(want) { return Number(want) >= 40 ? CANON_LIMIT_DEEP : CANON_LIMIT_SHALLOW; }
+// ONE FETCH PER SERIES (2026-11-29). The previous pass snapped the limit into two
+// buckets (8 / 300) and cached by series+':'+canon - which still meant TWO calls per
+// series per TTL window, because the lane tick (limit 8) and the ladder scan
+// (limit 300) never shared a cache entry. GET /markets is charged the SAME 50 tokens
+// at either limit (measured: x-ratelimit-cost on a real 429 for a limit=300 fetch),
+// so that second call bought nothing. Live telemetry then showed /markets at 91% of
+// ALL token spend and as the sole cause of every breaker trip.
+//
+// There is now ONE canonical limit per series and every caller slices the same
+// result. TTL: 30s -> 120s. Strikes and close times change when a contract ROLLS
+// (15m / 1h / daily), not every 30 seconds, and the prices come from the WebSocket
+// (quote_stream.apply overlays the live book), so 30s was pure waste.
+const SERIES_LIMIT = 300;
+function canonLimit() { return SERIES_LIMIT; }
 function sliceMarkets(out, want) {
   return (out.markets && out.markets.length > want) ? Object.assign({}, out, { markets: out.markets.slice(0, want) }) : out;
 }
 async function marketsForSeries(series, limit) {
   const want = Math.max(1, Number(limit) || 8);
-  const canon = canonLimit(want);
+  const canon = canonLimit();
   const key = series + ':' + canon;
   const hit = marketCache.get(key);
-  // Static-only cache (bids stream in via quote_stream). SUCCESS stays at 30s
-  // for quote freshness, but a FAILED fetch cools down for 180s: under IP-level
-  // 429 saturation (both books share one IP) a failing series re-hammered every
-  // 30s kept the budget permanently exhausted - the scan saw ~14 markets/pass,
-  // 0 rows out, harvester starved (tape: HARVEST ... bids 0 ... EV/contract ?).
-  if (hit && Date.now() - hit.at < (hit.source === 'error' ? 180000 : 30000)) return sliceMarkets(hit, want);
+  // Static-only cache (the live book streams in via quote_stream). A FAILED fetch
+  // still cools down for 180s: under 429 saturation a failing series re-hammered
+  // every 30s kept the account budget permanently exhausted.
+  if (hit && Date.now() - hit.at < (hit.source === 'error' ? 180000 : 120000)) return sliceMarkets(hit, want);
   try {
-    const r = await kalshi.get('/markets', { query: { limit: canon, status: 'open', series_ticker: series }, ttlMs: 2500 });
+    const r = await kalshi.get('/markets', { query: { limit: canon, status: 'open', series_ticker: series }, ttlMs: 2500, label: 'GET /markets series=' + series });
     const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
     quote_stream.note(ms);
     for (const q of ms) recordFact(quote_stream.apply(q));
@@ -1568,6 +1560,12 @@ async function activeQuote(lane) {
     // strikes (evidence: KXBTCD had 200 open markets, 32 within 2% of spot,
     // while the engine saw 8 strikes 9% away - 81k skips, 0 entries ever).
     // Ladder lanes fetch deep so the fair-value filter can pick the near-spot rung.
+    // MEASURED 2026-11-29: a 15-minute series exposes exactly ONE open market at a
+    // time (KXBTC15M: fetched=1, the current window's up/down contract, settling in
+    // ~107s), so "no coherent open market" from these lanes is the fair-value band
+    // [0.05, 0.95] CORRECTLY refusing a contract that spot has already decided - not
+    // starvation. Ladder lanes carry deep:300 for their real rungs; the one shared
+    // series fetch means the depth no longer costs anything either way.
     const res = await marketsForSeries(series, lane.deep || 8);
     const s = lane.spot ? spot[lane.spot] : null;
     const perSec = s ? perSecondVol(lane.spot, 900) : null;
@@ -1630,9 +1628,15 @@ async function activeQuote(lane) {
 }
 
 // Contract for a ticker we already hold (settlement tracking, real result).
+// TTL 2s -> 20s (2026-11-29): this is a contract STATUS read (does it still exist,
+// what is its result), not a price poll - the live book arrives over the WebSocket.
+// At 2s, every held position cost the account a fresh /markets/{ticker} charge on
+// every engine tick; that traffic was the second-largest consumer after the
+// series-kind sweep, and it bought nothing. Settlement detection is unaffected (a
+// result does not appear and vanish inside 20 seconds).
 async function quoteForTicker(ticker) {
   try {
-    const r = await kalshi.get('/markets/' + ticker, { ttlMs: 2000 });
+    const r = await kalshi.get('/markets/' + ticker, { ttlMs: 20000 });
     const m = r.data && r.data.market;
     return recordFact(quote_stream.apply(quoteFromMarket(m)));
   } catch (e) { return null; }
@@ -2764,7 +2768,7 @@ function kalshiBlock(book) {
 const TITLES = {};
 function rememberTitles(lanes) {
   for (const lane of lanes) {
-    const res = marketCache.get((lane.series || '') + ':' + CANON_LIMIT_SHALLOW);
+    const res = marketCache.get((lane.series || '') + ':' + SERIES_LIMIT);
     if (!res || !res.markets) continue;
     for (const m of res.markets) if (m.title) TITLES[m.ticker] = m.title;
   }
@@ -2819,7 +2823,7 @@ const provLog = [];
 function noteProvenance(rec) { provLog.unshift(rec); if (provLog.length > 60) provLog.pop(); }
 function lastProvenance() {
   const btc = spot['BTC-USD'];
-  const m = marketCache.get('KXBTC15M:' + CANON_LIMIT_SHALLOW);
+  const m = marketCache.get('KXBTC15M:' + SERIES_LIMIT);
   const btcAt = (btc && btc.at && !isNaN(new Date(btc.at).getTime())) ? new Date(btc.at).toISOString() : null;
   const mAt = (m && m.at && !isNaN(new Date(m.at).getTime())) ? new Date(m.at).toISOString() : null;
   return {

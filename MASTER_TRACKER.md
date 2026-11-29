@@ -3,6 +3,22 @@
 **Last Updated:** 2026-10-29
 **Purpose:** Single source of truth for what's built, what's working, and what's next. Use this to resume after any context loss.
 
+> **429 PROBLEM SOLVED (2026-11-29) — it was never the rate limit.** The pacer was
+> within budget yet the breaker tripped ~27 times per 32 min. Per-route token
+> telemetry (`/api/health -> kalshi_rate.pacer.by_route`) found FOUR consumers nobody
+> had measured: `fetchOptionsChain` re-fetching each running lane's series on its own
+> 5s cache (~90 tokens/s — the entire budget, and pure duplication of what
+> `activeQuote` already fetched in the same tick), the `series_kind` discovery sweep
+> (~66 tokens/s at a 30s cadence for "within minutes" detection), TWO canon cache keys
+> per series (the same 50-token fetch twice), and `quoteForTicker` on a 2s TTL. Also
+> closed: the pacer's bypass hole (38 requests had gone out UNPAID), two full-size
+> pacer buckets for one real account budget, and a breaker recovery that turned a 3s
+> collision into an 80s outage (now uses Kalshi's own `x-ratelimit-reset`; cooloffs are
+> 3s -> 6s -> 12s, then it closes). Result: steady spend **85 -> 2.26 tokens/s**, trips
+> **0**, overruns **0**, bucket full. Isolation proof: with the mirror stopped, 3 req/s
+> (150 tokens/s) succeeded 21/21 — the key was never the problem. Detail: HANDOFF.md
+> 2026-11-29 08:45Z addendum.
+>
 > **DASHBOARD TRUTH AUDIT (2026-11-29):** `dry-home.html` no longer carries ANY data.
 > It shipped hardcoded win rates, a fabricated calibration table, ~30 invented
 > trades, a fake `$480.76` equity, a frozen October date, a data-inventory panel

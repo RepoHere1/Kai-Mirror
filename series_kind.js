@@ -40,12 +40,21 @@ const KINDS = {
   hyperliquid_1h_updown: { coin: 'hype', horizon: '1h'  },
 };
 
-const TTL_MS = 30 * 1000;
+// CADENCE (2026-11-29, the actual 429 cause). This sweep used TTL_MS=30s with a
+// 10-series slice per coin (40 /markets calls per 30s = ~66 tokens/s), which was
+// measured as the single largest consumer of the account's Read budget - it drained
+// the shared bucket and every other caller paid for it with a 429. Its OWN doctrine
+// is "any renamed or delayed book is found WITHIN MINUTES", so a 30s sweep bought
+// nothing that 180s does not. The lanes do not depend on this cadence either: they
+// read their prices from marketsForSeries + the WebSocket; this only decides which
+// SERIES ID is the live family member.
+const TTL_MS = 180 * 1000;
 const WATCH_MS = 30 * 1000;
 const CATALOG_TTL_MS = 10 * 60 * 1000; // series map refresh
-const SERIES_CACHE_TTL_MS = 60 * 1000; // per-series open-market cache
+const SERIES_CACHE_TTL_MS = 150 * 1000; // per-series open-market cache (<= the sweep TTL,
+                                        // so a series is fetched once per sweep, not 2-3x)
 const HOT_PER_COIN = 4;   // hottest series checked EVERY sweep
-const COLD_PER_COIN = 6;  // cold series rotated round-robin
+const COLD_PER_COIN = 4;  // cold series rotated round-robin
 
 const cache = {};            // kind -> { at, series, ticker, close_time, tau_sec, fresh } | { at, series: null }
 const seriesCache = new Map(); // series -> { at, markets }
@@ -117,7 +126,7 @@ async function marketsFor(series) {
   if (hit && Date.now() - hit.at < SERIES_CACHE_TTL_MS) return hit.markets;
   let markets = [];
   try {
-    const r = await kalshi.get('/markets', { query: { limit: 20, status: 'open', series_ticker: series }, ttlMs: 1500 });
+    const r = await kalshi.get('/markets', { query: { limit: 20, status: 'open', series_ticker: series }, ttlMs: 1500, label: 'GET /markets series=' + series + ' (series_kind)' });
     const d = r.data;   // 2026-11-04: unsigned public read (shared-key fix)
     markets = (d && d.markets) || [];
   } catch (e) { markets = (hit && hit.markets) || []; }
@@ -225,7 +234,14 @@ function start() {
   timer = setInterval(() => {
     for (const name of Object.keys(KINDS)) refreshKind(name).catch(() => {});
   }, WATCH_MS);
-  for (const name of Object.keys(KINDS)) refreshKind(name).catch(() => {});
+  // STAGGERED FIRST SWEEP (2026-11-29): all four coin families used to sweep at once
+  // on boot - 32 /markets calls (~1600 tokens) inside the first seconds, stacked on
+  // top of the lanes' own cold warm-up. That spike is what drained the SHARED account
+  // Read bucket and tripped the breaker during restarts. Discovery is delay-tolerant
+  // by definition (its doctrine is "within minutes"), so the first pass of each family
+  // is now spaced out instead of fired in one clump.
+  const names = Object.keys(KINDS);
+  names.forEach((name, i) => setTimeout(() => { refreshKind(name).catch(() => {}); }, 1500 + i * 4000));
 }
 
 module.exports = { KINDS, resolveFresh, refreshKind, start, cache };
