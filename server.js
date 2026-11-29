@@ -87,11 +87,19 @@ const COINBASE_CREDS = {
 const coinbaseAuth = COINBASE_CREDS.apiKey && COINBASE_CREDS.apiSecret ? COINBASE_CREDS : null;
 
 // Rate limiting (in-memory, per-IP)
+// 2026-11-28: the dashboard SELF-POLLS hard (feeds every 5s, subsystems 15s,
+// crowd 60s, logs/monitoring 30-60s - ~70+ requests/min from ONE tab), so the
+// old 120/min cap was tripped by the operator's own dashboard and the 429s made
+// the tiles/cards/charts stop updating ("charts and stats are not working").
+// Loopback is now EXEMPT (only the operator touches it) and the general cap is
+// raised 120 -> 600 req/min so a reload or a second tab never starves the page.
 const RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
-const RATE_LIMIT_MAX_REQUESTS = 120; // 120 req/min per IP
+const RATE_LIMIT_MAX_REQUESTS = 600; // 600 req/min per non-loopback IP
 const rateLimitMap = new Map();
+const LOOPBACK_RE = /^(::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost)$/;
 
 function rateLimit(ip) {
+  if (LOOPBACK_RE.test(String(ip || '').trim())) return true; // the local dashboard is never rate-limited
   const now = Date.now();
   const windowStart = now - RATE_LIMIT_WINDOW_MS;
   const record = rateLimitMap.get(ip) || { count: 0, windowStart: now };
@@ -1652,7 +1660,7 @@ const CERTAINTY_ORDER_CAP_DOLLARS = 1.05;
 const CERTAINTY_ORDER_PCT = 0.025;
 const CERTAINTY_ORDER_MIN = 1.05;
 const CERTAINTY_ORDER_MAX_PCT = 0.05;
-const CERTAINTY_LANE_BUDGET_PCT = 0.30;
+const CERTAINTY_LANE_BUDGET_PCT = 0.33;
 function scannerDeployed() {
   const b = scannerBook();
   return (b && Array.isArray(b.positions) ? b.positions : []).reduce((a, p) => a + (Number(p.cost) || 0), 0);
@@ -1747,9 +1755,28 @@ function realBalanceCash() {
   }
   return null;
 }
+function laneStarting() {
+  // state.dry.starting_balance is the COMBINED bankroll (lane + scanner). The
+  // scanner owns its own allocation, so the lane's share is the remainder.
+  const dry = state.dry || {};
+  const sb = scannerBook() || {};
+  const combined = Number(dry.starting_balance) || 0;
+  const scan = Number(sb.starting_balance) || 0;
+  return Number(Math.max(0, combined - scan).toFixed(4));
+}
+function laneCash() {
+  // Settled lane cash (no deployed subtraction): the number that sums with the
+  // scanner's settled cash to the union ledger balance.
+  return Number((laneStarting() + dryRealized()).toFixed(4));
+}
+function scannerSettledCash() {
+  const sb = scannerBook() || {};
+  return Number(((Number(sb.starting_balance) || 0) + scannerRealized()).toFixed(4));
+}
 function dryCash() {
-  // cash = starting_balance + realized - deployed  (the dashboard's own identity)
-  return Number((state.dry.starting_balance + dryRealized() - deployed()).toFixed(4));
+  // LANE book FREE cash. Never add the scanner's starting capital on top of the
+  // combined balance - that is the old $305+$250=$555 double count.
+  return Number((laneStarting() + dryRealized() - deployed()).toFixed(4));
 }
 function dryEquity() {
   // real balance (if loaded) + dry mark-to-market of open positions at the real bid,
@@ -1781,6 +1808,20 @@ function curveFromClosed(list) {
   const labels = Array.from(byDay.keys()).sort();
   let run = 0;
   const pnl = labels.map(d => { run += byDay.get(d); return Number(run.toFixed(2)); });
+  return { labels, pnl };
+}
+// Per-trade cumulative curve for the headline P&L chart. The account card keeps
+// the daily curve; the ledger chart shows every settlement in order so a single
+// big win/loss is visible instead of being averaged into one daily bar.
+function tradeCurve(list) {
+  let run = 0;
+  const labels = [];
+  const pnl = [];
+  for (const t of list) {
+    run += Number(t.pnl) || 0;
+    labels.push(String(t.exit_timestamp || '').replace('T', ' ').slice(5, 16));
+    pnl.push(Number(run.toFixed(2)));
+  }
   return { labels, pnl };
 }
 
@@ -1845,9 +1886,12 @@ function ledgerStats() {
       win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : 0,
     },
     books: {
-      lanes: { trades: (dry.closed || []).length, pnl: Number(dryRealized().toFixed(2)), cash: Number(dryCash().toFixed(2)), starting: Number(dry.starting_balance || 0), open: dryOpen },
-      scanner: { trades: scannerClosed().length, pnl: Number(scannerRealized().toFixed(2)), cash: Number(scannerCash().toFixed(2)), starting: Number(sb.starting_balance || 0), open: sbOpen },
+      lanes: { trades: (dry.closed || []).length, pnl: Number(dryRealized().toFixed(2)), cash: Number(laneCash().toFixed(2)), starting: Number(laneStarting().toFixed(2)), open: dryOpen, deployed: Number(deployed().toFixed(2)) },
+      scanner: { trades: scannerClosed().length, pnl: Number(scannerRealized().toFixed(2)), cash: Number(scannerSettledCash().toFixed(2)), starting: Number(sb.starting_balance || 0), open: sbOpen, deployed: Number(scannerDeployed().toFixed(2)) },
     },
+    // The chart is the same union ledger, in settlement order. The browser
+    // never recounts: it renders this array.
+    equity_curve: tradeCurve(rows),
     // CLOSED BALANCE ONLY (2026-11-28): settled money - start + closed P&L across
     // both books. No union of two capitals, no deployed-cash subtraction, no MTM.
     cash: Number(closedBalance().toFixed(2)),
@@ -1898,8 +1942,8 @@ function dryAccountPayload() {
     today: todayStats(closed),
     curve: curveFromClosed(closed),
     books: {
-      lanes: { cash: Number(dryCash().toFixed(2)), realized: Number(dryRealized().toFixed(2)), starting: Number(dry.starting_balance || 0), closed: (dry.closed || []).length, open: (dry.positions || []).length },
-      scanner: { cash: Number(scannerCash().toFixed(2)), realized: Number(scannerRealized().toFixed(2)), starting: Number(sb.starting_balance || 0), closed: scannerClosed().length, open: (sb.positions || []).length },
+      lanes: { cash: Number(laneCash().toFixed(2)), realized: Number(dryRealized().toFixed(2)), starting: Number(laneStarting().toFixed(2)), closed: (dry.closed || []).length, open: (dry.positions || []).length, deployed: Number(deployed().toFixed(2)) },
+      scanner: { cash: Number(scannerSettledCash().toFixed(2)), realized: Number(scannerRealized().toFixed(2)), starting: Number(sb.starting_balance || 0), closed: scannerClosed().length, open: (sb.positions || []).length, deployed: Number(scannerDeployed().toFixed(2)) },
     },
     ledger: ledgerStats(),
   };
@@ -2360,6 +2404,10 @@ async function engineTick() {
     // every lane. Refusals are cheap; the archive says these cells lose.
     const bp = bandPolicy(side, price);
     if (!bp.ok) { ls.skips++; ls.last_skip = bp.reason; continue; }
+    // SHADOW BAND LAW (2026-11-28): refuse a band the settled ledger has already
+    // proven does not pay (>= min_n rows and non-positive expectancy).
+    const sb = shadowBandGate(side, price);
+    if (!sb.ok) { ls.skips++; ls.last_skip = sb.reason; continue; }
 
     // TREND GATE (2026-11-11 hyperliquid_1h rewire, operator order): the proven
     // scanner 2026-11-04 law ("winners entered while the move AWAY from the
@@ -2776,7 +2824,8 @@ function scannerBookPayload() {
   const wins = closed.filter(t => Number(t.pnl) > 0).length;
   return {
     book: {
-      balance: Number((Number(b.balance) || 0).toFixed(2)),
+      balance: Number(scannerCash().toFixed(2)),
+      settled: Number(scannerSettledCash().toFixed(2)),
       balance_known: true,
       starting: Number(b.starting_balance) || 0,
       pnl: Number(scannerRealized().toFixed(2)),
@@ -2885,6 +2934,11 @@ function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edg
     log('scanner_qty_capped', { market_id, asked: quantity, allowed: cappedQty, entry_price });
     quantity = cappedQty;
   }
+  // SHADOW BAND LAW (2026-11-28): the same proven-band gate the lanes obey, at
+  // the single scanner booking site, so certainty/sniper/lottery also never buy
+  // a band the settled ledger has convicted.
+  const sbg = shadowBandGate(x.side || 'NO', entry_price);
+  if (!sbg.ok) return { error: sbg.reason };
   // ANTI-STACK + CLUSTER re-checked at BOOKING time (fill-lag stacking put 8
   // positions into one KXBTC15M market on 2026-11-04: -$8.88 in 6 seconds).
   // ONE POSITION PER MARKET (2026-11-10, operator order after the 12:17 double
@@ -3226,8 +3280,15 @@ async function handle(req, res) {
   if (p === '/' || p === '/index.html' || p === '/dry' || p === '/dry/' || p === '/dry-home.html') {
     return serveDashboard('/dry', res);
   }
-  if (/^\/[A-Za-z0-9_.\-]+\.(js|css|png|svg|json)$/.test(p)) {
-    const file = path.join(HERE, path.basename(p));
+  // Static assets: a top-level file (chart.umd.min.js) is served from HERE; a
+  // /static/<name> path (static/logo.png) is served from the static/ dir. The
+  // old handler ran path.basename() on EVERY request, so /static/logo.png was
+  // stripped to logo.png in the repo root - which does not exist - and the
+  // header logo 404'd on every page load.
+  const asset = p.match(/^\/(?:static\/)?([A-Za-z0-9_.\-]+\.(js|css|png|svg|json))$/);
+  if (asset) {
+    const name = asset[1];
+    const file = p.indexOf('/static/') === 0 ? path.join(HERE, 'static', name) : path.join(HERE, name);
     if (fs.existsSync(file)) {
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
       return res.end(fs.readFileSync(file));
@@ -3257,7 +3318,7 @@ async function handle(req, res) {
       })(),
       hosts: { kalshi_live: kalshi.LIVE_BASE, kalshi_demo: kalshi.DEMO_BASE, spot: 'api.exchange.coinbase.com', llm: ENV.KILO_BASE_URL },
       credentials: { live_key: String(kalshi.accounts.dry.keyId || '').slice(0, 8) + '...', demo_key: String(kalshi.accounts.demo.keyId || '').slice(0, 8) + '...', llm_token: (ENV.KILO_TOKEN || '').slice(0, 8) + '...' },
-      live_balance: dryCash(),
+      live_balance: closedBalance(),
     });
   }
 
@@ -3760,9 +3821,19 @@ if (p === '/api/alpha') {
     const s = spot['BTC-USD'];
     const act = await activeQuote(LANE_BY_NAME.get('btc_updown'));
     const q = act.quote;
+    // DISPLAY contract vs TRADE contract (2026-11-28): activeQuote is a trade
+    // picker - it rejects rungs whose modeled fair is outside 5-95c. That is
+    // correct for entries but it left the 15-minute card blank whenever the
+    // near rung was deep ITM/OTM. The card must show the real open contract,
+    // so pick the soonest-expiring live market independently of the trade gate.
+    const nowMs = Date.now();
+    const openNow = (res15.markets || []).filter(m => m.status !== 'finalized' && m.result === '' &&
+      m.close_time && new Date(m.close_time).getTime() > nowMs + 30000);
+    const display = openNow.slice().sort((a, b) => new Date(a.close_time) - new Date(b.close_time))[0] || q;
     const series = s.points.slice(-600).map(pt => ({
-      t: pt.t, spot: pt.p, target: q ? q.strike : null,
-      up: q && q.yes_ask != null ? q.yes_ask : null, down: q && q.no_ask != null ? q.no_ask : null,
+      t: pt.t, spot: pt.p, target: display ? display.strike : null,
+      up: display && display.yes_ask != null ? display.yes_ask : null,
+      down: display && display.no_ask != null ? display.no_ask : null,
     }));
     return json(res, {
       spot: {
@@ -3777,16 +3848,18 @@ if (p === '/api/alpha') {
         error: res15.error || null,
         open_markets: (res15.markets || []).length,
         tradable: (res15.markets || []).filter(x => x.yes_ask != null).length,
-        market: q ? {
-          ticker: q.ticker, title: q.title, target: q.strike,
-          up_ask: q.yes_ask, up_bid: q.yes_bid, down_ask: q.no_ask, down_bid: q.no_bid,
-          last: q.last, close_time: q.close_time, horizon: 0, volume: q.volume,
-          event: q.event, bucket: q.ticker.split('-')[1], seconds_left: Math.max(0, (new Date(q.close_time).getTime() - Date.now()) / 1000),
+        market: display ? {
+          ticker: display.ticker, title: display.title, target: display.strike,
+          up_ask: display.yes_ask, up_bid: display.yes_bid, down_ask: display.no_ask, down_bid: display.no_bid,
+          last: display.last, close_time: display.close_time, horizon: 0, volume: display.volume,
+          event: display.event, bucket: display.ticker.split('-')[1],
+          seconds_left: display.close_time ? Math.max(0, (new Date(display.close_time).getTime() - Date.now()) / 1000) : null,
     } : null,
         buckets: (res15.markets || []).map(x => x.ticker.split('-')[1]),
       },
       series,
-      lead: { usable: !!q, series: 'KXBTC15M', source: res15.source, host: res15.host },
+      lead: { usable: !!display, series: 'KXBTC15M', source: res15.source, host: res15.host },
+      act_debug: { quote: !!act.quote, series: act.series, tradable: act.tradable, open: act.open_markets, error: act.error || null, ticker: q ? q.ticker : null, display: display ? display.ticker : null },
       provenance: lastProvenance(),
     });
   }
@@ -3794,7 +3867,7 @@ if (p === '/api/alpha') {
   // --- accounts
   if (p === '/api/accounts') {
     
-    return json(res, { accounts: { dry: dryAccountPayload(), dry: dryAccountPayload() }, current: 'dry', provenance: lastProvenance() });
+    return json(res, { accounts: { dry: dryAccountPayload() }, current: 'dry', provenance: lastProvenance() });
   }
 
   // --- llm
@@ -4405,6 +4478,67 @@ function bandPolicy(side, price) {
 function bandEdgeFloor() {
   return hourGoodUtc() ? BAND_POLICY.edge_floor_good : BAND_POLICY.edge_floor;
 }
+
+// ---------------------------------------------------------------------------
+// SHADOW BAND LAW (operator order 2026-11-28: "wire your shadow band in",
+// "trade only positive-expectancy bands"). The /api/shadow scoreboard already
+// MEASURES, per (side, 5c price band), the settled expectancy (cents/contract).
+// This turns that scoreboard into a HARD entry gate everywhere: a band with
+// enough settled rows and a NON-POSITIVE proven expectancy is refused - the
+// ledger has already told us the band does not pay. Fail-OPEN while the cache
+// is cold so a boot never blocks trading on missing data.
+// Config: state.runtime.shadow_band { enabled, min_n, min_cents }.
+// ---------------------------------------------------------------------------
+let SHADOW_BANDS = { at: 0, map: null };
+const SHADOW_BAND_TTL_MS = 60000;
+function shadowBandCfg() {
+  const c = (state.runtime && state.runtime.shadow_band) || {};
+  return {
+    enabled: c.enabled !== false,
+    min_n: Number.isFinite(Number(c.min_n)) ? Number(c.min_n) : 20,
+    min_cents: Number.isFinite(Number(c.min_cents)) ? Number(c.min_cents) : 0,
+  };
+}
+function shadowBandKey(side, px) {
+  const s = String(side || '?').toUpperCase();
+  const b = (Math.floor(Number(px) / 0.05) * 0.05).toFixed(2);
+  return b + ' ' + s;
+}
+async function refreshShadowBands() {
+  if (SHADOW_BANDS.map && Date.now() - SHADOW_BANDS.at < SHADOW_BAND_TTL_MS) return SHADOW_BANDS.map;
+  if (!shadowBandCfg().enabled) { SHADOW_BANDS = { at: Date.now(), map: new Map() }; return SHADOW_BANDS.map; }
+  try {
+    const rows = await dbAll(`SELECT side, entry_price, outcome, pnl FROM calibration WHERE outcome IN (0,1)`);
+    const map = new Map();
+    for (const r of rows) {
+      const o = Number(r.outcome); if (o !== 0 && o !== 1) continue;
+      const px = Number(r.entry_price); if (!Number.isFinite(px)) continue;
+      const k = shadowBandKey(r.side, px);
+      const c = map.get(k) || { n: 0, wins: 0, pnl: 0 };
+      c.n++; c.wins += o; c.pnl += Number(r.pnl) || 0;
+      map.set(k, c);
+    }
+    for (const c of map.values()) { c.cents = c.n ? 100 * c.pnl / c.n : 0; c.wr = c.n ? c.wins / c.n : 0; }
+    SHADOW_BANDS = { at: Date.now(), map };
+    return map;
+  } catch (e) { return SHADOW_BANDS.map || new Map(); }
+}
+function shadowBandGate(side, price) {
+  const cfg = shadowBandCfg();
+  if (!cfg.enabled) return { ok: true };
+  const m = SHADOW_BANDS.map;
+  if (!m) return { ok: true };                      // cache cold - fail open
+  const px = Number(price);
+  if (!Number.isFinite(px)) return { ok: true };
+  const c = m.get(shadowBandKey(side, px));
+  if (!c || c.n < cfg.min_n) return { ok: true, n: c ? c.n : 0 };
+  if (c.cents <= cfg.min_cents) {
+    return { ok: false, reason: 'shadow band ' + shadowBandKey(side, px) + ': proven ' + c.cents.toFixed(2) +
+      'c/ct over n=' + c.n + ' does not pay (floor ' + cfg.min_cents + 'c)' };
+  }
+  return { ok: true, n: c.n, cents: Number(c.cents.toFixed(2)) };
+}
+function warmShadowBands() { Promise.resolve(refreshShadowBands()).catch(() => { }); }
 
 // TAKER BAR (order #6): 5c -> 4c, runtime override state.runtime.taker_min_edge.
 function takerMinEdgeCfg() {
@@ -5590,6 +5724,9 @@ async function boot() {
   };
   setInterval(runPolywhaler, Math.max(60000, Number((state.polywhaler || {}).scan_interval_ms) || 300000));
   setTimeout(runPolywhaler, 15000);
+  // SHADOW BAND LAW cache: warm at boot, refresh every minute (never per tick).
+  warmShadowBands();
+  setInterval(warmShadowBands, 60000);
 
   // CROWD BRAIN CLOCKS (2026-11-16, spec §C2/§C4/§C5): learn sweeps settle and
   // re-fold on their own cadence — never inside a scan pass, never blocking a

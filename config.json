@@ -30,7 +30,7 @@
       "max_feed_age_ms": 2000,
       "order_pct": 0.025,
       "max_order_pct": 0.05,
-      "lane_budget_pct": 0.3,
+      "lane_budget_pct": 0.33,
       "_sizing": "2026-11-27: certainty sized as % of shared bankroll (2.5%/order, 5% ceiling, 30% lane budget), not a fixed .05."
     },
     "trading_hours": {
@@ -69,6 +69,12 @@
       "max_per_hour": 10,
       "memo_ms": 1800000,
       "divergence_shadow": 0.15
+    },
+    "shadow_band": {
+      "_comment": "2026-11-28 (operator: 'wire your shadow band in'): hard entry gate from the /api/shadow expectancy scoreboard. A (side, 5c price band) cell with >= min_n settled rows and expectancy <= min_cents is REFUSED everywhere (lanes + every scanner booking). Proven non-payers refused: 0.90 NO -2.38c (n=164), 0.50 NO -2.90c (n=765), 0.30 NO -1.5c (n=92), 0.65 YES -1.65c (n=348). Proven payers pass: 0.65 NO +4.43c, 0.85 NO +3.95c, 0.55 YES +5.34c. Fail-open while the cache is cold.",
+      "enabled": true,
+      "min_n": 20,
+      "min_cents": 0
     }
   },
   "lane_configs": {

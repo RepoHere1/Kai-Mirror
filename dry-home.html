@@ -478,7 +478,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
       <div><b id="ledWinRate">&hellip;</b><span>win rate</span></div>
       <div><b id="ledPnl">&hellip;</b><span>realized P&amp;L</span></div>
       <div><b id="ledCents">&hellip;</b><span>&cent;/contract</span></div>
-      <div><b id="ledCash">&hellip;</b><span>cash</span></div>
+      <div><b id="ledCash">&hellip;</b><span>closed balance</span></div>
       <div><b id="ledOpen">&hellip;</b><span>open</span></div>
       <div><b id="ledToday">&hellip;</b><span>today P&amp;L</span></div>
       <div><b id="ledSeq">&hellip;</b><span>stream seq</span></div>
@@ -1069,28 +1069,29 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
 
 <!-- ============ funding ============ -->
 <div class="row two">
-  <!-- DRY: the real account, real balance, real money. -->
+  <!-- DRY: the paper bankroll. Every number is the same server ledger. -->
   <div class="panel">
     <div class="ph">
-      <h2>DRY account &mdash; real Kalshi</h2>
-      <span class="note">real money</span>
+      <h2>DRY bankroll &mdash; simulated paper</h2>
+      <span class="note">SIMULATED &middot; no real money</span>
     </div>
     <div class="pb">
       <dl class="kv">
-        <dt>API connection</dt>
-        <dd><span class="pill ok" id="dryConnPill">connected</span></dd>
-        <dt>Available balance</dt><dd id="dryBalance">$0.00</dd>
-        <dt>Portfolio value</dt><dd id="dryPortfolio">-</dd>
+        <dt>Ledger status</dt>
+        <dd><span class="pill ok" id="dryConnPill">simulated</span></dd>
+        <dt>Settled cash</dt><dd id="dryBalance">$0.00</dd>
+        <dt>Equity (cash + open mark)</dt><dd id="dryPortfolio">-</dd>
         <dt>Open positions</dt><dd id="dryOpenPos">-</dd>
-        <dt>Realized</dt><dd id="dryRealized">-</dd>
+        <dt>Closed P&amp;L</dt><dd id="dryRealized">-</dd>
         <dt>Exposure</dt><dd id="dryExposure">-</dd>
         <dt>Can fund an order</dt>
         <dd><span class="pill" id="dryFundPill">no</span></dd>
       </dl>
 
       <p class="note" style="margin-top:10px;color:var(--faint);font-size:11px">
-        These are real production numbers read from Kalshi. The trading engine
-        runs the simulated book; this page is the truth about the account.
+        Paper fills at real Kalshi quotes, settled by real Kalshi results. The
+        server ledger is the only writer; there is no real-money account on this
+        page.
       </p>
 
     </div>
@@ -1127,9 +1128,10 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
 <!-- ============ positions + equity ============ -->
 <div class="row two">
   <div class="panel">
-    <div class="ph"><h2>Open positions</h2><span class="note">0 rows</span></div>
+    <div class="ph"><h2>Open positions</h2><span class="note" id="posCount">0 rows</span></div>
     <div class="scroll">
-      <div class="empty">No open positions. The bot opens one after an LLM decision clears the confidence threshold.</div>
+      <table><thead><tr><th>Market</th><th>Title</th><th>Side</th><th class="num">Entry</th><th class="num">Qty</th><th>Strategy</th><th class="num">Stop</th><th class="num">Take</th></tr></thead>
+      <tbody id="posBody"><tr><td colspan="8" class="empty">No open positions.</td></tr></tbody></table>
     </div>
   </div>
 
@@ -1856,6 +1858,28 @@ function paintLedger(led) {
   put('acctWin', (today.win_rate || 0) + '%');
   put('acctOpen', led.open_positions == null ? '-' : led.open_positions);
   put('acctFoot', 'cash ' + money(led.cash) + ' \u00b7 ' + (today.trades || 0) + ' trades today \u00b7 DRY SIMULATED');
+  // The funding card is the same ledger, never a separate snapshot. It used to
+  // sit at $0.00 because its writer was gated behind !s.ledger.
+  put('dryBalance', money(led.cash));
+  put('dryPortfolio', money(led.equity));
+  put('dryOpenPos', led.open_positions == null ? '-' : led.open_positions);
+  put('dryRealized', money(led.pnl));
+  put('dryExposure', money(led.exposure));
+  put('tBalanceAge', '\u00b7 live ledger #' + (led.seq || 0));
+  const fund = $('dryFundPill');
+  if (fund) {
+    const ok = Number(led.cash || 0) >= 1;
+    fund.className = 'pill ' + (ok ? 'ok' : 'no');
+    fund.textContent = ok ? 'yes' : 'no';
+  }
+  // The headline curve is the SAME union ledger in settlement order. Assigning
+  // EQUITY here is what makes the chart move on every SSE ledger event; the old
+  // code copied the empty boot object once and never updated it.
+  if (led.equity_curve) {
+    EQUITY.labels = led.equity_curve.labels || [];
+    EQUITY.pnl = led.equity_curve.pnl || [];
+    if (typeof drawChart === 'function') drawChart();
+  }
   const pill = $('ledgerPill');
   if (pill) pill.textContent = 'DRY \u00b7 SIMULATED';
 }
@@ -1894,7 +1918,8 @@ function paint(s) {
 
   const posBody = document.getElementById('posBody');
   if (posBody) {
-    posBody.innerHTML = rows((s.positions || []).map(p =>
+    const posRows = s.positions || [];
+    posBody.innerHTML = rows(posRows.map(p =>
       '<td class="mono">' + esc(String(p.market_id || '?').slice(0, 26)) + '</td>' +
       '<td>' + esc(mktTitle(p.market_id)) + '</td>' +
       '<td><span class="tag">' + esc(p.side) + '</span></td>' +
@@ -1904,6 +1929,8 @@ function paint(s) {
       '<td class="num">' + num(p.stop_loss) + '</td>' +
       '<td class="num">' + num(p.take_profit) + '</td>'
     ), 'No open positions.', 8);
+    const posCount = $('posCount');
+    if (posCount) posCount.textContent = posRows.length + (posRows.length === 1 ? ' row' : ' rows');
   }
 
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
@@ -1912,30 +1939,27 @@ function paint(s) {
   // is the DRY-only server: there is no other book here, so no tile can ever
   // leak another book's numbers.
 
-  // --- DRY headline tiles: always updated from the DRY book ---
+  // --- DRY headline tiles ---
+  // When the server sends the authoritative ledger, paintLedger() already wrote
+  // every headline tile and the funding card. Re-writing them from the snapshot
+  // here is what made the note disagree with the ledger, so this fallback only
+  // runs for a server that predates the ledger.
   const dry = s.accounts && s.accounts.dry || {};
   const setLive = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-  setLive('tBalance', s.balance == null ? '-' : money(s.balance));
-  setLive('tLivePos', dry.open_positions || 0);
-  setLive('tExposure', money(dry.exposure || 0));
-  setLive('tKalshiPnl', money(dry.realized || 0));
-  const kr = document.getElementById('tKalshiPnl');
-  if (kr) kr.className = 'v ' + sgn(dry.realized || 0);
-  setLive('tKalshiPnlNote',
-    'sales ' + money((dry.fills || []).filter(f => f.action === 'sell').reduce((a, f) => a + (f.price || 0) * f.quantity, 0)) +
-    ' - settled ' + money(dry.realized || 0) +
-    ' - ' + (dry.closed_trades || 0) + ' closed trades');
-  // Also update the account panel stats
-  const acctEq = $('acctEquity');
-  if (acctEq) acctEq.textContent = money(s.balance == null ? 0 : s.balance);
-  const fBal = $('fBalance');
-  if (fBal) fBal.textContent = money(s.balance == null ? 0 : s.balance);
-  const fReal = $('fRealized');
-  if (fReal) fReal.textContent = money(dry.realized || 0);
-  const fClosed = $('fClosed');
-  if (fClosed) fClosed.textContent = dry.closed_trades || 0;
-  const fWin = $('fWinRate');
-  if (fWin) fWin.textContent = (dry.win_rate || 0) + '%';
+  if (!s.ledger) {
+    setLive('tBalance', s.balance == null ? '-' : money(s.balance));
+    setLive('tLivePos', dry.open_positions || 0);
+    setLive('tExposure', money(dry.exposure || 0));
+    setLive('tKalshiPnl', money(dry.realized || 0));
+    const kr = document.getElementById('tKalshiPnl');
+    if (kr) kr.className = 'v ' + sgn(dry.realized || 0);
+    setLive('tKalshiPnlNote',
+      'sales ' + money((dry.fills || []).filter(f => f.action === 'sell').reduce((a, f) => a + (f.price || 0) * f.quantity, 0)) +
+      ' - settled ' + money(dry.realized || 0) +
+      ' - ' + (dry.closed_trades || 0) + ' closed trades');
+    const acctEq = $('acctEquity');
+    if (acctEq) acctEq.textContent = money(s.balance == null ? 0 : s.balance);
+  }
 
   if (s.mode && s.mode.mode === 'dry' && !s.ledger) {
     set('tBalance', s.balance == null ? '-' : money(s.balance));
@@ -2019,12 +2043,14 @@ function paint(s) {
   set('tUptime', Math.floor((s.uptime_sec || 0) / 60) + 'm');
 
   LIVE.equity = s.equity || LIVE.equity;
+  // The ledger owns the curve when present (paintLedger assigned it). The
+  // snapshot curve is only the fallback for an older server.
+  if (!s.ledger) Object.assign(EQUITY, s.equity || {});
   paintCards(s.strategy_cards);
   paintStrategyPerformance(s.strategy_cards);
-  const eq = LIVE.equity || {};
-  const closes = (eq.pnl || []).length;
+  const closes = s.ledger ? Number(s.ledger.trades || 0) : ((LIVE.equity && LIVE.equity.pnl) || []).length;
   set('pnlSummary', closes
-    ? closes + ' closed trades'
+    ? closes + ' closed trades \u00b7 DRY simulated'
     : 'no closed trades yet');
 }
 
@@ -2694,7 +2720,8 @@ function paintMarket(md) {
                   } } });
 
   const lead = md.lead || {};
-  $('feedNote').textContent = lead.usable
+  const feedNote = $('feedNote');
+  if (feedNote) feedNote.textContent = lead.usable
     ? 'streaming - ' + (lead.series || 'KXBTC15M') + ' dry'
     : (k.error ? 'streaming - Kalshi: ' + k.error : 'streaming');
 }
@@ -3237,10 +3264,15 @@ function renderMonitoringPanels(d) {
     }
   }
 
+  let edgeDecayInst = null;
   function drawEdgeDecayChart(data) {
-    const ctx = $('edgeDecayChart').getContext('2d');
-    if (window.edgeDecayChart) window.edgeDecayChart.destroy();
-    window.edgeDecayChart = new Chart(ctx, {
+    const canvas = $('edgeDecayChart');
+    if (!canvas) return;
+    // `window.edgeDecayChart` is the CANVAS because the element id is global;
+    // calling .destroy() on it threw on the first paint and killed every table
+    // in loadNewMonitoring after the chart. Keep the instance in its own var.
+    if (edgeDecayInst && typeof edgeDecayInst.destroy === 'function') edgeDecayInst.destroy();
+    edgeDecayInst = new Chart(canvas.getContext('2d'), {
       type: 'scatter',
       data: { datasets: [{
         label: 'Edge at Entry vs Exit',

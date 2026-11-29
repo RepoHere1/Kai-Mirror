@@ -438,7 +438,11 @@ async function publicGet(route, query) {
 async function get(route, opts) {
   opts = opts || {};
   const key = 'GET ' + route + ' ' + JSON.stringify(opts.query || {});
-  return cached(key, opts.ttlMs || 1500, async () => {
+  // 429 HYGIENE (2026-11-28): default TTL 1.5s -> 2.5s. The engine tick is 2s,
+  // so a 1.5s TTL meant EVERY lane refetched its series EVERY tick; the public
+  // (unsigned, IP-rate-limited) path then tripped the 429 breaker and starved
+  // the lanes. 2.5s keeps these horizons fresh while cutting the fetch rate.
+  return cached(key, opts.ttlMs || 2500, async () => {
     const started = Date.now();
     // Non-portfolio GETs are PUBLIC market data: go unsigned first. Only
     // portfolio routes (and a public failure) ever touch a signed key.
@@ -533,7 +537,7 @@ async function portfolio() {
 }
 
 async function markets(series, limit) {
-  return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
+  return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 2500 });
 }
 
 module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, portfolio, markets, getCacheStats, clearCache, warmCache, RATE_BREAKER };
