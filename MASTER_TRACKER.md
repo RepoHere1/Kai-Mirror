@@ -3,6 +3,25 @@
 **Last Updated:** 2026-10-29
 **Purpose:** Single source of truth for what's built, what's working, and what's next. Use this to resume after any context loss.
 
+> **WIN RATE 1 (2026-11-29) — READ `WIN_RATE_1.md` IN THE REPO ROOT BEFORE CHANGING ANY
+> LANE THRESHOLD.** The DRY book reached 85 settled at **78.8%** (+$11.99, 872 contracts,
+> 1.38c/contract) and the doctrine that produced it is now frozen: the **lottery lane is
+> the whole engine** (71 of 83 trades, all the profit) selling **NO at 0.72-0.90** — the
+> prices `BAND_POLICY` forbids the main lanes — on rungs **not near the money** (`min_z 0.5`,
+> because sigma and price are INVERSE and a 2-sigma rung is the 0.95+ overweight zone),
+> gated on the **VACCINE** (measured price-zone expectancy >= 2c), with 1.8x vol pessimism,
+> 10s feed tolerance, a 6h rung cooldown and bankroll-% sizing. **The law: for a NO buy at
+> price p, EV > 0 only when win rate > p** — entry 0.60-0.80 is +$16.40 while 0.80-1.00 is
+> -$10.59 at nearly the *same* win rate. All eight thresholds are pinned in
+> `tools/check-server.js`. Same pass: the tape's red now means money LOST and nothing else
+> (a negative EV reading, a calibration warning and a HALTED lane were all red; a halted
+> lane is the safety system *working*), the Certainty Scan panel stopped painting the
+> `z_survivors` **array** into a stat cell (it was dumping a bare ticker list) and now says
+> *why* nothing was chosen, and the ledger's `cents_per_contract` was made internally
+> reproducible (it printed 1.37c while its own published P&L implied 1.38c). Kalshi's
+> **official MCP** (`https://api.elections.kalshi.com/mcp`, 22 tools, verified live) is now
+> wired in `.kilo/kilo.jsonc`.
+
 > **LEDGER METRIC FIX (2026-11-29):** the Live settlement ledger's "¢/contract" tile was
 > dividing P&L by the number of TRADES, not contracts, and was labelled per-contract —
 > showing **+52.28c where the truth was +4.86c** (53 trades / 570 contracts, 10.8x

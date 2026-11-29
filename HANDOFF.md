@@ -6,6 +6,63 @@ complete memory. Read both top to bottom before touching anything.**
 
 ---
 
+## SESSION ADDENDUM 2026-11-29 ~22:30Z — **WIN RATE 1**: what produced the win rate, frozen
+and written down
+
+Operator: *"since you have finally gotten an awesome win rate going on do whatever has to be
+done to preserve the programming that has produced it... make some kind of notation to you
+and AIs why this win rate is now working."*
+
+**READ `WIN_RATE_1.md` IN THE REPO ROOT BEFORE CHANGING ANY LANE THRESHOLD.** It is the
+notation: the measured evidence, the law behind it, the eight doctrine values, the two
+leaks published rather than patched, and the MCP/methodology survey.
+
+The short version. 85 settled, 78.8% win rate, +$11.99, 872 contracts (1.38c/contract).
+**The lottery lane is the entire engine** — 71 of 83 trades and all of the profit; the
+certainty lane is roughly flat and the per-asset lanes contribute nothing. It works
+because it sells **NO at 0.72-0.90** (the prices `BAND_POLICY` forbids the main lanes to
+touch) on rungs **not near the money** (`min_z: 0.5` — sigma and price are INVERSE, a
+2-sigma rung *is* the 0.95+ overweight zone), gated on the **VACCINE**: the *measured*
+price-zone expectancy clearing 2c, not a raw sigma. Deliberate 1.8x vol pessimism, 10s feed
+tolerance (a distance trade, never a latency race), 6h rung cooldown, bankroll-% sizing.
+
+**The law: for a NO buy at price p, EV > 0 only when win rate > p.** The book proves it —
+entry 0.60-0.80: 78.6% wr, **+$16.40**; entry 0.80-1.00: 76.9% wr, **-$10.59**. Same win
+rate, opposite outcome, because 0.87 demands an 87% win rate. Win rate alone is never the
+statement. All eight thresholds are now pinned in `tools/check-server.js`; change one and
+the check names this file.
+
+Same pass, truth fixes the operator could see:
+
+* **the tape's red was a lie.** Red meant a *reading*, not a *loss*: a negative
+  EV/contract, a calibration warning, and even a **HALTED** lane (which is the safety
+  system WORKING) all rendered red, as did flat +/-0.00 closes. Red is now `pnl < 0` and
+  nothing else; flat is grey; information is yellow.
+* **the Certainty Scan panel "knew nothing about what's really going on"** because
+  `z_survivors` is an **array** and was painted straight into a stat cell — it dumped a
+  bare ticker list (`KXBTC15M-26NOV291645-45,KXETH15M-...`) and blanked when empty. Cells
+  count scalars now, and the proof line carries the scan's own per-market reasons
+  (`why none: 44 outside expiry window`) instead of a bare "no candidate".
+* **the ledger lied by inconsistency**: `pnl` was published rounded to 2dp while
+  `cents_per_contract` divided the RAW float, so the tile printed **1.37c** while its own
+  P&L implied **1.38c**. Every derived figure now comes from the value actually displayed
+  (verified live: 1.38 == 1.38).
+
+MCPs found, verified and wired — see `WIN_RATE_1.md` section 6. Kalshi ships an **official**
+hosted MCP at `https://api.elections.kalshi.com/mcp` (Streamable HTTP; no auth for public
+tools; 22 tools confirmed live), now connected in `.kilo/kilo.jsonc`. Also surveyed:
+`kalshi-ai-trading-bot` ("the honest edge layer... measures whether you actually beat the
+book instead of claiming it"), `kalshi-mcp.com` (`audit_settlement_rules` as a pre-trade
+gate) and `polymarket-mcp` (EV + quarter-Kelly + arbitrage as tools). Their live-trading
+lessons — category discipline beats AI confidence, quarter-Kelly not three-quarter, a
+drawdown limit that only *logs* is not a limit, concentration = correlated losses, more
+trades without edge is the faster path to zero — are extracted beside our own evidence.
+
+Gates: `tools/check-server.js` **54 passed / 0 failed** (5 new guards), `tools/reconcile.js`
+**46 ok / 0 failed**, `tape.ps1` parses, server restarted clean.
+
+---
+
 ## SESSION ADDENDUM 2026-11-29 ~09:30Z — the ledger's "cents/contract" was an 11x lie (metric audit)
 
 Operator: *"...you have lies everywhere else"* — pointing at the Live settlement ledger.
