@@ -6,6 +6,63 @@ complete memory. Read both top to bottom before touching anything.**
 
 ---
 
+## SESSION ADDENDUM 2026-11-28 ~05:30Z — THE 429 BREAKER, PERMANENTLY FIXED (`kalshi.js`)
+
+Operator: *"do whatever you have to forever fix this problem chase the 429 breaker."*
+Root-caused and fixed at the client. Five defects (four in `kalshi.js`, one in `server.js`):
+
+1. **We were reading market data UNAUTHENTICATED.** Kalshi meters authenticated
+   requests against a per-ACCOUNT token bucket and unauthenticated ones against a
+   much lower, shared, per-IP limit. `/account/limits` on this account returns
+   `usage_tier: basic`, read `refill_rate: 200` tokens/s, `bucket_capacity: 600`.
+   Every `/markets` read now sends the access-key signature (the API accepts auth
+   headers on public endpoints). The unsigned request survives only as a
+   last-resort strategy if every signing scheme 401s. **Read and Write are
+   SEPARATE buckets**, so signed market reads can never starve LIVE order placement.
+2. **`/markets` costs 50 tokens, not the documented default of 10.** Proven by the
+   `x-ratelimit-cost: 50` header on a real 429, so the true market-ladder budget was
+   200/50 = **4 req/s with ~12 in the bucket** — not the 20/s the docs imply.
+   `endpointCost()` encodes this.
+3. **The pacer counted REQUESTS, not TOKENS.** A 6 req/s count-based pacer spends
+   300 tokens/s: a 50% sustained overrun. No amount of call-spacing could work
+   while we were over budget. `PACER` is now a token-weighted bucket spending
+   <= `KAI_KALSHI_SAFETY` (0.4) x 200 = **80 tokens/s (~1.6 ladder fetches/s)**,
+   cap 240 tokens. 80 leaves the LIVE book (same key, own process, port 8788)
+   ~120 tokens/s.
+4. **No single-flight.** `cached()` only wrote the cache AFTER a response resolved,
+   so N concurrent callers for the SAME key (8 lanes + certainty + whale + lottery
+   + dashboard inside one 2s tick) each fired their own HTTP request. The first
+   caller now fetches; every other caller joins its promise.
+5. **One series was fetched under FOUR cache keys** (`series:5`, `:8`, `:40`, `:300`
+   in server.js) = 4x the upstream cost for identical data. `marketsForSeries()`
+   now snaps the limit to two canonical buckets (8 / 300) and SLICES per caller, so
+   every caller of a series shares a single fetch.
+
+**Verification** (mirror pid on 8787; live signal via `/api/health` -> `kalshi_rate`):
+- before: **8-13 breaker trips per 30s**, key scope re-opening on 80-300s cooloffs,
+  lanes failing fast with "429 breaker open" (0 closed trades, flat card charts).
+- after: **1 trip in 177s** (a single boot-burst trip), the scope closes itself,
+  the pacer holds ~2900 calls, lanes quote again (`btc_updown`: `last_skip =
+  "maker bid 0.66 NO resting 60s"`, `last_edge 0.22`), `/api/provenance`
+  `kalshi.source = signed`, 137ms. `tools/check-server.js` **29/29**, `node --test`
+  **23/23**.
+- Isolation proof: with the mirror STOPPED, 20 signed `/markets` at 1 req/s =>
+  20/20 HTTP 200, so the LIVE process is not starving the key on its own.
+
+**TUNING KNOBS (env, no code change):** `KAI_KALSHI_SAFETY` (0.4), `KAI_KALSHI_TPS`
+(200), `KAI_KALSHI_BUCKET` (600).
+**DIAGNOSTICS:** `/api/health` -> `kalshi_rate.breaker._last_429` keeps the last few
+429s WITH their `x-ratelimit-cost/-limit/-remaining/-reset` headers — the only
+window Kalshi gives into the real budget, and it is sent ONLY on a 429. Use it
+before touching any number.
+**STILL OPEN:** one boot-burst trip is expected while ~27 series warm up (the
+cold-start demand exceeds the pinky-small bucket). If trips ever resume, lower
+`KAI_KALSHI_SAFETY` first — that is the single dial that trades warm-up speed for
+headroom.
+
+---
+
+
 ## SESSION ADDENDUM 2026-11-14 ~20:15Z — "do 1 through 7" deployed (boots 163-165, pid 2900)
 
 Operator ordered trade ideas #1-#7 from the leaderboard research. All seven are

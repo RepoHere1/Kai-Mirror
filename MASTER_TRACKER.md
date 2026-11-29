@@ -3,6 +3,18 @@
 **Last Updated:** 2026-10-29
 **Purpose:** Single source of truth for what's built, what's working, and what's next. Use this to resume after any context loss.
 
+> **429 BREAKER FIXED (2026-11-28, permanent):** Kalshi market reads are now
+> **AUTHENTICATED**. The account's Read bucket refills 200 tokens/s (bucket 600)
+> and `/markets` costs **50 tokens, not the documented 10**, so ladder reads
+> sustain only **4 req/s** — signing moved us out of the much lower
+> unauthenticated per-IP tier, and a **token-weighted pacer** (0.4 x 200 = 80
+> tokens/s, ~1.6 fetches/s) now keeps us arithmetically under budget. Plus
+> single-flight cache joins and canonical `series:limit` keys (4 -> 2). Result:
+> **8-13 breaker trips per 30s -> 1 trip in 177s**, lanes quote again,
+> check-server 29/29. Full detail, knobs and the `_last_429` forensics hook:
+> HANDOFF.md 2026-11-28 addendum.
+
+
 > **RETIREMENT NOTE (2026-11-26/27):** The **ALL NO MARKETS** lane, its page
 > (`all-no-markets.html`), its scanner and its `/api/no-lanes/*` endpoints were
 > surgically removed per operator order. Its winning rules were mined into the

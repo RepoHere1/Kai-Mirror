@@ -1482,23 +1482,37 @@ async function fetchOptionsChain(series) {
   }
 }
 
+// CANONICAL FETCH LIMIT (2026-11-28 - the permanent 429 fix, part 2). The cache
+// key used to be series+':'+limit, so ONE series was fetched under four
+// different keys (5 for activeQuote, 8 for the lane tick, 40 for certainty, 300
+// for the lottery/whale scan) = 4x the upstream requests for the SAME data. The
+// limit is now snapped to two buckets and the result is SLICED per caller, so
+// every caller of a series shares a single fetch.
+const CANON_LIMIT_SHALLOW = 8;
+const CANON_LIMIT_DEEP = 300;
+function canonLimit(want) { return Number(want) >= 40 ? CANON_LIMIT_DEEP : CANON_LIMIT_SHALLOW; }
+function sliceMarkets(out, want) {
+  return (out.markets && out.markets.length > want) ? Object.assign({}, out, { markets: out.markets.slice(0, want) }) : out;
+}
 async function marketsForSeries(series, limit) {
-  const key = series + ':' + (limit || 5);
+  const want = Math.max(1, Number(limit) || 8);
+  const canon = canonLimit(want);
+  const key = series + ':' + canon;
   const hit = marketCache.get(key);
   // Static-only cache (bids stream in via quote_stream). SUCCESS stays at 30s
   // for quote freshness, but a FAILED fetch cools down for 180s: under IP-level
   // 429 saturation (both books share one IP) a failing series re-hammered every
   // 30s kept the budget permanently exhausted - the scan saw ~14 markets/pass,
   // 0 rows out, harvester starved (tape: HARVEST ... bids 0 ... EV/contract ?).
-  if (hit && Date.now() - hit.at < (hit.source === 'error' ? 180000 : 30000)) return hit;
+  if (hit && Date.now() - hit.at < (hit.source === 'error' ? 180000 : 30000)) return sliceMarkets(hit, want);
   try {
-    const r = await kalshi.get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
+    const r = await kalshi.get('/markets', { query: { limit: canon, status: 'open', series_ticker: series }, ttlMs: 2500 });
     const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
     quote_stream.note(ms);
     for (const q of ms) recordFact(quote_stream.apply(q));
     const out = { at: Date.now(), markets: ms, source: r.source, host: r.host, ms: r.ms, fetched_at: r.at };
     marketCache.set(key, out);
-    return out;
+    return sliceMarkets(out, want);
   } catch (e) {
     const out = { at: Date.now(), markets: [], source: 'error', error: String(e.message || e), ms: null };
     marketCache.set(key, out);
@@ -2750,7 +2764,7 @@ function kalshiBlock(book) {
 const TITLES = {};
 function rememberTitles(lanes) {
   for (const lane of lanes) {
-    const res = marketCache.get((lane.series || '') + ':5');
+    const res = marketCache.get((lane.series || '') + ':' + CANON_LIMIT_SHALLOW);
     if (!res || !res.markets) continue;
     for (const m of res.markets) if (m.title) TITLES[m.ticker] = m.title;
   }
@@ -2793,7 +2807,7 @@ const provLog = [];
 function noteProvenance(rec) { provLog.unshift(rec); if (provLog.length > 60) provLog.pop(); }
 function lastProvenance() {
   const btc = spot['BTC-USD'];
-  const m = marketCache.get('KXBTC15M:5');
+  const m = marketCache.get('KXBTC15M:' + CANON_LIMIT_SHALLOW);
   const btcAt = (btc && btc.at && !isNaN(new Date(btc.at).getTime())) ? new Date(btc.at).toISOString() : null;
   const mAt = (m && m.at && !isNaN(new Date(m.at).getTime())) ? new Date(m.at).toISOString() : null;
   return {
@@ -3317,6 +3331,15 @@ async function handle(req, res) {
         } catch (e) { return { error: String(e.message || e) }; }
       })(),
       hosts: { kalshi_live: kalshi.LIVE_BASE, kalshi_demo: kalshi.DEMO_BASE, spot: 'api.exchange.coinbase.com', llm: (kilo.active() || {}).base || (kilo.bases && kilo.bases()[0]) || ENV.KILO_BASE_URL },
+      // 429 BREAKER + PACER TELEMETRY (2026-11-28, the permanent-fix gauges):
+      // reqs = outbound Kalshi calls issued since boot; _total_trips = times a
+      // scope's breaker opened; waits = times the pacer held a call under the
+      // rate ceiling; overruns = times the pacer gave up waiting (2.5s cap).
+      kalshi_rate: {
+        breaker: (() => { try { return kalshi.RATE_BREAKER.snapshot(); } catch (e) { return { error: String(e.message || e) }; } })(),
+        pacer: (() => { try { return kalshi.PACER ? kalshi.PACER.snapshot() : null; } catch (e) { return { error: String(e.message || e) }; } })(),
+        market_cache_keys: (() => { try { return marketCache.size; } catch (e) { return null; } })(),
+      },
       credentials: { live_key: String(kalshi.accounts.dry.keyId || '').slice(0, 8) + '...', demo_key: String(kalshi.accounts.demo.keyId || '').slice(0, 8) + '...', llm_token: (ENV.KILO_TOKEN || '').slice(0, 8) + '...' },
       live_balance: closedBalance(),
     });

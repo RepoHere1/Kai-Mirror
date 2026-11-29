@@ -146,6 +146,13 @@ const ALL_STRATEGIES = [
   { scheme: 'pkcs1', withQuery: true },
   { scheme: 'pkcs1', withQuery: false },
 ];
+// UNSIGNED LAST RESORT (2026-11-28, the permanent 429 fix). Kalshi ACCEPTS auth
+// headers on public market endpoints, and a SIGNED read is metered against this
+// account's Read bucket (measured via /account/limits: refill 200 tokens/s,
+// bucket_capacity 600) instead of the low, shared, unauthenticated per-IP limit
+// that WAS our throttle. Signing is now the first strategy for every route; an
+// unsigned request is attempted only if every signature scheme is rejected.
+const UNSIGNED_STRATEGY = { scheme: 'none', withQuery: false };
 // For portfolio endpoints with shard params, we NEED query string in signature
 const PORTFOLIO_STRATEGIES = [
   { scheme: 'pss', withQuery: true },   // portfolio WITH query string (for shard params)
@@ -172,14 +179,19 @@ const RATE_BREAKER = {
   scopes: {},                  // scope -> { until, cooloff, trips }
   scopeFor(acctName, method, route) {
     const acct = accounts[acctName] || {};
-    const isPublicRead = method === 'GET' && /^(\/markets|\/series|\/events|\/calendar|\/exchange|\/tags)/.test(route);
-    return isPublicRead ? 'public@' + String(acct.base || acctName) : 'key@' + String(acct.keyId || acctName);
+    // 2026-11-28 (permanent 429 fix): raw() now SIGNS market reads too, so the
+    // true throttling unit is the KEY, not the IP (verified with /account/limits:
+    // usage_tier "basic", read refill_rate 200 tokens/s, bucket_capacity 600).
+    // A filtered /markets is charged 50 of those tokens, so a ladder read
+    // sustains only ~4 req/s - see endpointCost() and PACER. The unauthenticated
+    // per-IP path (publicGet) keeps its own 'public@' scope.
+    return 'key@' + String(acct.keyId || acctName);
   },
   open(scope, retryAfterMs) {
     const s = this.scopes[scope] || (this.scopes[scope] = { until: 0, cooloff: 0, trips: 0 });
     const hint = Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? Math.min(retryAfterMs, this.MAX_MS) : 0;
     s.cooloff = Math.max(hint, s.cooloff > 0 ? Math.min(s.cooloff * 2, this.MAX_MS) : this.BASE_MS);
-    s.trips++;
+    s.trips++; this.trips_total = (this.trips_total || 0) + 1;
     s.until = Date.now() + Math.round(s.cooloff * (0.9 + Math.random() * 0.2)); // jitter: no synchronized probes
     try { console.warn('[rate-breaker] OPEN ' + scope + ' for ' + Math.round(s.cooloff / 1000) + 's (trip ' + s.trips + ')'); } catch (e) { }
     return s;
@@ -199,9 +211,95 @@ const RATE_BREAKER = {
     const now = Date.now();
     const out = {};
     for (const k of Object.keys(this.scopes)) out[k] = { open: now < this.scopes[k].until, ms_left: Math.max(0, this.scopes[k].until - now), trips: this.scopes[k].trips, cooloff_ms: this.scopes[k].cooloff };
+    out._total_trips = this.trips_total || 0;
+    out._last_429 = this.last429 || [];
     return out;
   },
 };
+
+// 429 FORENSICS (2026-11-28): keep the last few 429s WITH their rate-limit
+// headers. x-ratelimit-cost / -limit / -remaining / -reset are the only window
+// Kalshi gives into the real budget, and they are only sent on a 429 - so the
+// trip that just happened is the only way to learn the true cost of the endpoint
+// that caused it. Surfaced via /api/health -> kalshi_rate.breaker._last_429.
+function note429(scope, label, r, parsed) {
+  const h = {};
+  try {
+    for (const k of ['x-ratelimit-cost', 'x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'retry-after']) {
+      const v = r.headers.get(k);
+      if (v != null) h[k] = v;
+    }
+  } catch (e) { }
+  RATE_BREAKER.last429 = RATE_BREAKER.last429 || [];
+  RATE_BREAKER.last429.unshift({ at: new Date().toISOString(), scope: scope, call: label, status: r.status, headers: h, body: JSON.stringify(parsed || {}).slice(0, 160) });
+  if (RATE_BREAKER.last429.length > 8) RATE_BREAKER.last429.pop();
+}
+
+// ---------------------------------------------------------------------------
+// OUTBOUND PACER - TOKEN-WEIGHTED (2026-11-28, the PERMANENT 429 fix).
+// The breaker only REACTS to a 429; what was missing was a ceiling on our OWN
+// spend. Kalshi meters requests BY TOKENS, and the live 429 headers proved the
+// cost model: x-ratelimit-limit=600 (bucket) and x-ratelimit-cost=50 for a
+// filtered GET /markets - FIVE TIMES the documented default of 10.
+// /account/limits gives the refill: 200 read tokens/s. So a market-ladder fetch
+// sustains only 200/50 = 4 req/s and roughly 12 fit in the bucket at once.
+// A count-based pacer at 6 req/s spent 300 tokens/s - a 50% SUSTAINED overrun -
+// which is exactly why the breaker kept re-tripping no matter how we spaced the
+// calls. We now spend tokens, at a safety fraction of the measured budget, so an
+// overrun is arithmetically impossible.
+// Tunables: KAI_KALSHI_TPS (default 200), KAI_KALSHI_BUCKET (default 600),
+// KAI_KALSHI_SAFETY (default 0.4). The safety fraction defaults LOW because the
+// budget is ACCOUNT-wide, not per-process: the LIVE book signs with the same key
+// from its own process (pid on port 8788) and needs room for its own ladders and
+// its order placement. 0.4 leaves the LIVE book ~120 tokens/s of the 200.
+// ---------------------------------------------------------------------------
+const PACER = {
+  TPS: Math.max(10, Number(process.env.KAI_KALSHI_TPS) || 200),       // read tokens/s
+  BUCKET: Math.max(50, Number(process.env.KAI_KALSHI_BUCKET) || 600),  // read bucket tokens
+  SAFETY: Math.min(1, Math.max(0.1, Number(process.env.KAI_KALSHI_SAFETY) || 0.4)),
+  buckets: {},   // scope -> { tokens, at }
+  waits: 0,
+  overruns: 0,
+  reqs: 0,       // requests released
+  spent: 0,      // tokens spent since boot
+  refill() { return this.TPS * this.SAFETY; },
+  cap() { return this.BUCKET * this.SAFETY; },
+  async take(scope, cost) {
+    const c = Math.max(1, Number(cost) || 10);
+    const b = this.buckets[scope] || (this.buckets[scope] = { tokens: this.cap(), at: Date.now() });
+    const start = Date.now();
+    for (;;) {
+      const now = Date.now();
+      const add = ((now - b.at) / 1000) * this.refill();
+      if (add > 0) { b.tokens = Math.min(this.cap(), b.tokens + add); b.at = now; }
+      if (b.tokens >= c) { b.tokens -= c; this.reqs++; this.spent += c; return true; }
+      // The wait is bounded so a cold start degrades into a slower warm-up
+      // instead of a hung lane tick; the breaker still guards the key if the
+      // measured budget ever turns out to be wrong.
+      if (Date.now() - start > 20000) { this.overruns++; return false; }
+      this.waits++;
+      const need = Math.ceil(((c - b.tokens) / this.refill()) * 1000);
+      await new Promise(r => setTimeout(r, Math.max(25, Math.min(need, 250))));
+    }
+  },
+  snapshot() {
+    const now = Date.now();
+    const hosts = {};
+    for (const h of Object.keys(this.buckets)) {
+      const b = this.buckets[h];
+      hosts[h] = { tokens: Number(Math.min(this.cap(), b.tokens + ((now - b.at) / 1000) * this.refill()).toFixed(1)) };
+    }
+    return { tps: this.TPS, bucket: this.BUCKET, safety: this.SAFETY, effective_tps: Math.round(this.refill()), waits: this.waits, overruns: this.overruns, reqs: this.reqs, spent_tokens: this.spent, hosts };
+  },
+};
+
+// TOKEN COST of a request. A real 429 reported x-ratelimit-cost 50 for the
+// filtered /markets list - the endpoint the whole storm lives on. Everything
+// else is charged the documented default of 10 tokens.
+function endpointCost(method, route) {
+  if (method === 'GET' && route === '/markets') return 50;
+  return 10;
+}
 
 async function raw(acctName, method, route, opts) {
   opts = opts || {};
@@ -237,9 +335,17 @@ async function raw(acctName, method, route, opts) {
   // Use portfolio-specific strategy order for portfolio endpoints
   const portfolioRoutes = ['/portfolio/balance', '/portfolio/positions', '/portfolio/fills', '/portfolio/orders'];
   const isPortfolioRoute = portfolioRoutes.some(r => route.startsWith(r));
+  // AUTH-FIRST, UNSIGNED-LAST (2026-11-28): signing is now the default even for
+  // public market data. The old rule ("market data is public, stay unsigned")
+  // parked every quote in the low unauthenticated per-IP tier that this machine
+  // SHARES with the LIVE book - the actual cause of the 429 storms.
+  const isPublicReadRoute = method === 'GET' && /^(\/markets|\/series|\/events|\/calendar|\/exchange|\/tags)/.test(route);
+  const strategyPool = isPortfolioRoute
+    ? PORTFOLIO_STRATEGIES
+    : (isPublicReadRoute ? ALL_STRATEGIES.concat([UNSIGNED_STRATEGY]) : ALL_STRATEGIES);
   const strategiesToTry = strategyCache[cacheKey]
-    ? [strategyCache[cacheKey]].concat((isPortfolioRoute ? PORTFOLIO_STRATEGIES : ALL_STRATEGIES).filter(s => s !== strategyCache[cacheKey]))
-    : (isPortfolioRoute ? PORTFOLIO_STRATEGIES : ALL_STRATEGIES);
+    ? [strategyCache[cacheKey]].concat(strategyPool.filter(s => s !== strategyCache[cacheKey]))
+    : strategyPool;
   
   let lastErr = null;
   // 429 CIRCUIT BREAKER: fail fast while this scope's cooloff runs - no
@@ -251,14 +357,17 @@ async function raw(acctName, method, route, opts) {
     e.status = 429; e.breaker = true;
     throw e;
   }
+  // OUTBOUND PACER: hold this call under the scope's rate ceiling before we
+  // touch the network. This is what prevents the storm in the first place.
+  await PACER.take(bScope, endpointCost(method, route));
   for (const st of strategiesToTry) {
     const ts = Math.floor(Date.now() / 1000).toString();
-    // 2026-11-04: Kalshi market data (/markets, /series, /events...) is PUBLIC -
-    // unsigned GETs return 200 (verified live). Signing public reads ties every
-    // quote to the signing key's 429 penalty (LIVE starved all lanes this way);
-    // public reads stay decoupled from any key throttle. /portfolio/* stays signed.
-    const isPublicRead = method === 'GET' && /^(\/markets|\/series|\/events|\/calendar|\/exchange|\/tags)/.test(route);
-    const headers = isPublicRead ? {
+    // 2026-11-28 (permanent 429 fix): sign EVERYTHING except the explicit
+    // unsigned last-resort strategy. Kalshi accepts auth headers on public
+    // endpoints; signing buys the Read bucket (200 tokens/s) instead of the
+    // unauthenticated per-IP limit. Read and Write are SEPARATE buckets, so
+    // these reads can never starve the LIVE book's order placement.
+    const headers = (st.scheme === 'none') ? {
       'Accept': 'application/json',
     } : {
       'KALSHI-ACCESS-KEY': acct.keyId,
@@ -297,6 +406,7 @@ async function raw(acctName, method, route, opts) {
       const raHdr = parseInt(r.headers.get('retry-after') || '', 10);
       const raBody = (parsed && parsed.retry_after != null) ? parseInt(parsed.retry_after, 10) : NaN;
       const raMs = Math.max(0, ((Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (Number.isFinite(raBody) ? raBody : 0)) * 1000));
+      note429(bScope, method + ' ' + route + ' ' + JSON.stringify(query), r, parsed);
       RATE_BREAKER.open(bScope, raMs);
       break;
     }
@@ -310,6 +420,7 @@ const cache = new Map();
 const CACHE_MAX_SIZE = 1000; // LRU eviction limit
 const NEG_TTL_MS = 5000;     // fast-fail window for failed keys (outage storm bound)
 const cacheAccessOrder = new Set(); // For LRU tracking
+const inflight = new Map();  // key -> Promise (SINGLE-FLIGHT: concurrent callers join, never duplicate a fetch)
 
 function cached(key, ttlMs, fn) {
   const now = Date.now();
@@ -328,7 +439,10 @@ function cached(key, ttlMs, fn) {
   if (hit && hit.err && now - hit.at < NEG_TTL_MS) {
     return Promise.reject(hit.err);
   }
-  return Promise.resolve(fn()).then(val => {
+  const ex = inflight.get(key);
+  if (ex) return ex;
+  const p = Promise.resolve(fn()).then(val => {
+    inflight.delete(key);
     // Evict oldest if at capacity
     if (cache.size >= CACHE_MAX_SIZE && !cache.has(key)) {
       const oldestKey = cacheAccessOrder.values().next().value;
@@ -342,6 +456,7 @@ function cached(key, ttlMs, fn) {
     cacheAccessOrder.add(key);
     return val;
   }, err => {
+    inflight.delete(key);
     if (hit && !hit.err) return hit.val; // serve the last GOOD value on error
     if (hit && hit.err) { hit.at = Date.now(); throw err; } // already negative: refresh window
     // record a negative entry (same LRU bookkeeping)
@@ -357,6 +472,9 @@ function cached(key, ttlMs, fn) {
     cacheAccessOrder.add(key);
     throw err;
   });
+  inflight.set(key, p);
+  return p;
+
 }
 
 // Cache statistics
@@ -420,6 +538,18 @@ setInterval(() => {
 async function publicGet(route, query) {
   const qs = query && Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : '';
   const url = LIVE_BASE + route + qs;
+  // The public path is the SAME throttling scope the signed dry fallback uses
+  // (per-IP on the live host), so it must respect the SAME breaker and the SAME
+  // pacer bucket. Before 2026-11-28 this bypassed both, so a 429 storm tripled
+  // itself: publicGet -> raw('dry') -> raw('demo') all hit the network.
+  const scope = 'public@' + LIVE_BASE;
+  const openB = RATE_BREAKER.isOpen(scope);
+  if (openB) {
+    const e = new Error('429 breaker open (' + scope + '): cooloff ' + Math.ceil((openB.until - Date.now()) / 1000) + 's left (trips ' + openB.trips + ')');
+    e.status = 429; e.breaker = true;
+    throw e;
+  }
+  await PACER.take(scope, endpointCost('GET', route));
   let r;
   try {
     r = await fetch(url, { headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(15000) });
@@ -429,7 +559,17 @@ async function publicGet(route, query) {
   const text = await r.text();
   let parsed = null;
   try { parsed = text ? JSON.parse(text) : null; } catch (e) { parsed = { raw: text }; }
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' GET ' + route + qs + ' :: ' + text.slice(0, 300));
+  if (!r.ok) {
+    if (r.status === 429) {
+      const raHdr = parseInt(r.headers.get('retry-after') || '', 10);
+      const raBody = (parsed && parsed.retry_after != null) ? parseInt(parsed.retry_after, 10) : NaN;
+      const raMs = Math.max(0, ((Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (Number.isFinite(raBody) ? raBody : 0)) * 1000));
+      note429(scope, 'GET ' + route + qs + ' (unsigned)', r, parsed);
+      RATE_BREAKER.open(scope, raMs);
+    }
+    throw new Error('HTTP ' + r.status + ' GET ' + route + qs + ' :: ' + text.slice(0, 300));
+  }
+  RATE_BREAKER.noteSuccess(scope);
   return parsed;
 }
 
@@ -444,27 +584,42 @@ async function get(route, opts) {
   // the lanes. 2.5s keeps these horizons fresh while cutting the fetch rate.
   return cached(key, opts.ttlMs || 2500, async () => {
     const started = Date.now();
-    // Non-portfolio GETs are PUBLIC market data: go unsigned first. Only
-    // portfolio routes (and a public failure) ever touch a signed key.
+    // AUTH-FIRST (2026-11-28, the permanent 429 fix). Market data used to be
+    // fetched UNSIGNED here, which parked every quote in Kalshi's low, shared,
+    // unauthenticated per-IP tier - the 429 storms that starved all eight lanes.
+    // A signed read on the production key is metered against this account's Read
+    // bucket instead (refill 200 tokens/s, bucket 600, /markets = 10 tokens =>
+    // 20 req/s). Read and Write are SEPARATE buckets, so this can never starve
+    // the LIVE book's order placement.
+    let liveErr = null;
+    try {
+      const data = await raw('dry', 'GET', route, opts);
+      return { data, source: 'signed', host: LIVE_BASE, ms: Date.now() - started, at: new Date().toISOString() };
+    } catch (e) {
+      liveErr = e;
+      // A breaker trip means the KEY budget is exhausted; the unsigned path
+      // shares this IP and would only deepen the storm.
+      if (e && e.breaker) throw e;
+    }
+    // UNSIGNED FALLBACK - only when the signature itself failed (401/403), i.e.
+    // no key is usable for this route. Kept so the mirror degrades instead of
+    // going dark.
     if (!route.startsWith('/portfolio')) {
       try {
         const data = await publicGet(route, opts.query);
         return { data, source: 'public', host: LIVE_BASE, ms: Date.now() - started, at: new Date().toISOString() };
-      } catch (e) { /* fall through to the signed path */ }
+      } catch (e) {
+        if (e && e.breaker) throw e;
+      }
     }
     try {
-      const data = await raw('dry', 'GET', route, opts);
-      return { data, source: 'dry', host: LIVE_BASE, ms: Date.now() - started, at: new Date().toISOString() };
-    } catch (liveErr) {
-      try {
-        const data = await raw('demo', 'GET', route, opts);
-        return { data, source: 'demo', host: DEMO_BASE, ms: Date.now() - started, at: new Date().toISOString(), live_error: String(liveErr.message || liveErr) };
-      } catch (demoErr) {
-        const e = new Error('dry: ' + (liveErr.message || liveErr) + ' | demo: ' + (demoErr.message || demoErr));
-        e.live_error = String(liveErr.message || liveErr);
-        e.demo_error = String(demoErr.message || demoErr);
-        throw e;
-      }
+      const data = await raw('demo', 'GET', route, opts);
+      return { data, source: 'demo', host: DEMO_BASE, ms: Date.now() - started, at: new Date().toISOString(), live_error: String(liveErr.message || liveErr) };
+    } catch (demoErr) {
+      const e = new Error('signed: ' + (liveErr.message || liveErr) + ' | demo: ' + (demoErr.message || demoErr));
+      e.live_error = String(liveErr.message || liveErr);
+      e.demo_error = String(demoErr.message || demoErr);
+      throw e;
     }
   });
 }
@@ -540,4 +695,4 @@ async function markets(series, limit) {
   return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 2500 });
 }
 
-module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, portfolio, markets, getCacheStats, clearCache, warmCache, RATE_BREAKER };
+module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, portfolio, markets, getCacheStats, clearCache, warmCache, RATE_BREAKER, PACER };

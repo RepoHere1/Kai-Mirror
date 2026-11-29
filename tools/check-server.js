@@ -31,7 +31,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   console.log('kalshi:', pv.kalshi.source, pv.kalshi.host, 'series', pv.kalshi.series, pv.kalshi.latency_ms + 'ms', 'at', pv.kalshi.fetched_at);
   console.log('spot  :', pv.spot.product, '$' + pv.spot.price, pv.spot.source, 'at', pv.spot.at);
   console.log('llm   :', pv.llm.provider, pv.llm.model);
-  check('kalshi answered from a real source', ['dry', 'demo', 'public'].indexOf(pv.kalshi.source) !== -1, pv.kalshi.source + ' @ ' + pv.kalshi.host);
+  check('kalshi answered from a real source', ['signed', 'dry', 'demo', 'public'].indexOf(pv.kalshi.source) !== -1, pv.kalshi.source + ' @ ' + pv.kalshi.host);
   check('kalshi host is a real Kalshi API host', /kalshi\.com/.test(pv.kalshi.host || ''), pv.kalshi.host);
   check('spot price is real and fresh', pv.spot.price > 0 && Date.now() - new Date(pv.spot.at).getTime() < 60000, '$' + pv.spot.price);
   check('using the expected dry API key id', /^dc817127/.test(pv.kalshi.key_id || ''), pv.kalshi.key_id);
