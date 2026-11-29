@@ -2809,7 +2809,7 @@ function lastProvenance() {
       key_id: kalshi.accounts.dry.keyId,
       url: (m ? m.host : kalshi.LIVE_BASE) + '/markets?series_ticker=KXBTC15M',
     },
-    llm: { provider: 'Kilo AI Gateway', model: ENV.KILO_MODEL || 'auto/free', base: ENV.KILO_BASE_URL },
+    llm: { provider: 'LLM chain (OpenRouter free -> DeepSeek -> Kilo)', model: (kilo.active() || {}).model || ENV.KILO_MODEL || 'auto/free', base: (kilo.active() || {}).base || (kilo.bases && kilo.bases()[0]) || ENV.KILO_BASE_URL },
     dry_execution: 'SIMULATED fills at real quoted prices; settlements from real Kalshi results',
     recent: provLog.slice(0, 20),
   };
@@ -3316,7 +3316,7 @@ async function handle(req, res) {
           };
         } catch (e) { return { error: String(e.message || e) }; }
       })(),
-      hosts: { kalshi_live: kalshi.LIVE_BASE, kalshi_demo: kalshi.DEMO_BASE, spot: 'api.exchange.coinbase.com', llm: ENV.KILO_BASE_URL },
+      hosts: { kalshi_live: kalshi.LIVE_BASE, kalshi_demo: kalshi.DEMO_BASE, spot: 'api.exchange.coinbase.com', llm: (kilo.active() || {}).base || (kilo.bases && kilo.bases()[0]) || ENV.KILO_BASE_URL },
       credentials: { live_key: String(kalshi.accounts.dry.keyId || '').slice(0, 8) + '...', demo_key: String(kalshi.accounts.demo.keyId || '').slice(0, 8) + '...', llm_token: (ENV.KILO_TOKEN || '').slice(0, 8) + '...' },
       live_balance: closedBalance(),
     });
@@ -5789,7 +5789,7 @@ async function boot() {
     console.log('  kalshi dry  :', kalshi.LIVE_BASE);
     console.log('  kalshi demo  :', kalshi.DEMO_BASE, '(fallback)');
     console.log('  spot         : Coinbase Exchange public ticker');
-    console.log('  llm          :', ENV.KILO_BASE_URL || 'https://ai-gateway.kilo.ai/api/v1', 'model', ENV.KILO_MODEL || 'auto/free');
+    console.log('  llm          :', (kilo.active() || {}).base || (kilo.bases && kilo.bases()[0]) || ENV.KILO_BASE_URL, 'chain', (kilo.bases && kilo.bases().join(' -> ')) || '');
     console.log('  mode         :', 'dry', '| dry_balance:', state.dry ? state.dry.starting_balance : 'N/A');
     // Lanes start/stop is operator-controlled only. No auto-start.
     save();

@@ -6,6 +6,7 @@
 const { ENV } = require('./kalshi');
 
 const usageLog = [];
+let LAST_OK = null; // the last provider/model that actually answered (surfaced in /api/health)
 
 // ---------------------------------------------------------------------------
 // PROVIDER CHAIN (2026-11-28: the Kilo gateway tokens died - HTTP 401 on
@@ -103,6 +104,7 @@ async function chat(messages, opts) {
         };
         usageLog.push(rec);
         if (usageLog.length > 500) usageLog.shift();
+        LAST_OK = { model: out.model, base: p.base, at: rec.at };
         return { text: out.content, usage: u, model: out.model, requested: model, base: p.base, ms: rec.ms, raw: out.j, attempts };
       } catch (e) {
         lastErr = e;
@@ -136,4 +138,6 @@ function usage() {
   };
 }
 
-module.exports = { chat, usage, modelChain, bases };
+function active() { return LAST_OK; }
+
+module.exports = { chat, usage, modelChain, bases, active };
