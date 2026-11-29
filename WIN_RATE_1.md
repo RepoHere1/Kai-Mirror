@@ -17,6 +17,13 @@ without new evidence, you are not improving the bot; you are deleting a measurem
 
 ## 1. What actually produced the win rate
 
+**Snapshot note:** the table below was measured when the ledger held **83 settled trades**
+(the moment this file was commissioned). The book keeps running, so it has moved since —
+at the time of the WIN RATE 1 commit it was **85 settled / 78.8% / +$11.99 / 872 contracts
+(1.38c/contract)**, and by the end of that session **86 settled / 79.1% / +$14.61 / 883
+contracts (1.65c/contract)**. Every figure is a snapshot of a live book; re-derive from
+`/api/analysis` rather than trusting any number written in prose, including these.
+
 Measured from the raw settled rows the API serves (`/api/analysis`), not from any panel:
 
 | Slice | Trades | Win rate | P&L |
