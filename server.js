@@ -709,7 +709,7 @@ const LANES = [
   // ALL NO MARKETS retired 2026-11-26. Its winning rules were mined into the
   // per-lane band policy below; the lane, its scanner, its page and its API are
   // gone. certainty/sniper/lottery keep booking into the neutral scanner book.
-  { name: 'certainty', label: 'CERTAINTY (near-expiry, 90%+ win rate)', series: null, seriesList: [], spot: null, asset: null, horizon: 'certainty' },
+  { name: 'certainty', label: 'CERTAINTY (near-expiry)', series: null, seriesList: [], spot: null, asset: null, horizon: 'certainty' },
 ];
 const LANE_BY_NAME = new Map(LANES.map(l => [l.name, l]));
 
@@ -1809,7 +1809,7 @@ function todayStats(list) {
   return {
     trades: t.length,
     pnl: Number(t.reduce((a, x) => a + (x.pnl || 0), 0).toFixed(2)),
-    win_rate: t.length ? Number((100 * wins / t.length).toFixed(1)) : 0,
+    win_rate: t.length ? Number((100 * wins / t.length).toFixed(1)) : null,
   };
 }
 function curveFromClosed(list) {
@@ -1890,14 +1890,14 @@ function ledgerStats() {
     execution: 'SIMULATED - DRY paper fills at real quotes; settlements from real Kalshi results',
     source: 'server-authoritative union ledger (DRY + scanner; ALL NO archive excluded)',
     trades: rows.length, wins, losses: rows.length - wins,
-    win_rate: rows.length ? Number((100 * wins / rows.length).toFixed(1)) : 0,
+    win_rate: rows.length ? Number((100 * wins / rows.length).toFixed(1)) : null,
     pnl: Number(pnl.toFixed(2)),
     cents_per_contract: rows.length ? Number((100 * pnl / rows.length).toFixed(2)) : 0,
     fees: Number(fees.toFixed(2)),
     today: {
       trades: today.length, wins: tw,
       pnl: Number(today.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
-      win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : 0,
+      win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : null,
     },
     books: {
       lanes: { trades: (dry.closed || []).length, pnl: Number(dryRealized().toFixed(2)), cash: Number(laneCash().toFixed(2)), starting: Number(laneStarting().toFixed(2)), open: dryOpen, deployed: Number(deployed().toFixed(2)) },
@@ -1952,7 +1952,7 @@ function dryAccountPayload() {
     open_positions: (dry.positions || []).length + (sb.positions || []).length,
     closed_trades: closed.length,
     wins, losses: closed.length - wins,
-    win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
+    win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null,
     today: todayStats(closed),
     curve: curveFromClosed(closed),
     books: {
@@ -2675,7 +2675,7 @@ function cards() {
       heartbeat_age_sec: heartbeatAge,
       stop_reason: ls.stop_reason || '',
       trades: closed.length,
-      win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
+      win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null,
       open_positions: open.length,
       deployed: Number(open.reduce((a, p) => a + p.cost, 0).toFixed(2)),
       realized: Number(closed.reduce((a, t) => a + (t.pnl || 0), 0).toFixed(2)),
@@ -2686,7 +2686,7 @@ function cards() {
       heartbeat: ls.heartbeat,
       // DRY book stats (read-only, from real Kalshi fills)
       live_trades: dryClosed.length,
-      live_win_rate: dryClosed.length ? Number((100 * dryWins / dryClosed.length).toFixed(1)) : 0,
+      live_win_rate: dryClosed.length ? Number((100 * dryWins / dryClosed.length).toFixed(1)) : null,
       live_open: dryOpen.length,
       live_realized: Number(dryClosed.reduce((a, t) => a + ((t.price || 0) * t.quantity), 0).toFixed(2)),
     };
@@ -2715,12 +2715,12 @@ function tradesStats() {
     const wins = list.filter(t => t.pnl > 0).length;
     return {
       band: b.band, trades: list.length, wins,
-      win_rate: list.length ? Number((100 * wins / list.length).toFixed(1)) : 0,
+      win_rate: list.length ? Number((100 * wins / list.length).toFixed(1)) : null,
       pnl: Number(list.reduce((a, t) => a + (t.pnl || 0), 0).toFixed(2)),
     };
   });
   const wins = closed.filter(t => t.pnl > 0).length;
-  return { by_fair_band, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0, wins, losses: closed.length - wins };
+  return { by_fair_band, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null, wins, losses: closed.length - wins };
 }
 
 function modePayload(book) {
@@ -2772,6 +2772,18 @@ function rememberTitles(lanes) {
   for (const t of state.dry.closed) if (t.title) TITLES[t.market_id] = t.title;
 }
 
+// REAL AI spend (2026-11-29). The "AI spend today" tile read a LITERAL 0 from the
+// server, so it showed $0.00 no matter what the LLM actually cost - a permanent
+// lie that no client-side fix could repair. kilo.usage() holds every call this
+// process made, so this is a true number; it resets on restart, which the tile's
+// own note now says out loud.
+function aiCostSinceBoot() {
+  try {
+    const u = kilo.usage() || {};
+    return Number((Number(u.total_cost) || 0).toFixed(4));
+  } catch (e) { return null; }
+}
+
 function snapshotPayload(book) {
   const b = 'dry';  // Kai-Mirror is DRY-only: the mode never changes.
   const dry = dryAccountPayload();
@@ -2788,7 +2800,7 @@ function snapshotPayload(book) {
       strategy_cards: cards(),
       trades: tradesStats(),
       ledger: ledgerStats(),
-      data: { dry: { win_rate: dry.win_rate }, ai_cost_today: 0 },
+      data: { dry: { win_rate: dry.win_rate }, ai_cost_since_boot: aiCostSinceBoot() },
       kalshi: kalshiBlock(b),
       market_titles: TITLES,
       running_count: LANES.filter(l => laneState(l.name).running).length,
@@ -2861,7 +2873,7 @@ function scannerBookPayload() {
       exit_reason: t.exit_reason, entry_timestamp: t.opened_at, exit_timestamp: t.closed_at,
     })),
     tally: { closed: closed.length, wins, losses: closed.length - wins,
-      win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
+      win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null,
       pnl: Number(scannerRealized().toFixed(2)) },
     boots: state.boot_count || 0,
   };
@@ -3345,6 +3357,54 @@ async function handle(req, res) {
     });
   }
 
+  // --- REAL data inventory + readiness (2026-11-29). The dashboard panel used to
+  // list tables from a DIFFERENT project (markets/trade_logs/llm_queries inside
+  // /data/trading_system.db) with hand-typed counts; six of those seven tables do
+  // not exist in this database at all. This endpoint enumerates the ACTUAL sqlite
+  // tables with REAL counts plus the real file facts, so the panel can only ever
+  // show the truth.
+  if (p === '/api/inventory') {
+    const out = {
+      at: new Date().toISOString(),
+      db: { file: DB_FILE, bytes: null, mtime: null },
+      state: { file: STATE_FILE, backup_file: null, backup_bytes: null, backup_mtime: null },
+      tables: [], tables_error: null,
+      llm: null,
+      ready: {},
+    };
+    try {
+      const names = await dbAll("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name");
+      for (const r of (names || [])) {
+        const tname = String(r.name || '');
+        if (!tname || tname === 'sqlite_sequence') continue;
+        let rows = null;
+        try {
+          const c = await dbGet('SELECT COUNT(*) AS n FROM "' + tname.replace(/"/g, '') + '"');
+          rows = c ? c.n : null;
+        } catch (e) { rows = null; }
+        out.tables.push({ name: tname, rows });
+      }
+    } catch (e) { out.tables_error = String(e.message || e); }
+    try { const st = fs.statSync(DB_FILE); out.db.bytes = st.size; out.db.mtime = st.mtime.toISOString(); } catch (e) { }
+    try { const st2 = fs.statSync(STATE_BACKUP_FILE); out.state.backup_file = STATE_BACKUP_FILE; out.state.backup_bytes = st2.size; out.state.backup_mtime = st2.mtime.toISOString(); } catch (e) { out.state.backup_file = null; }
+    try {
+      const u3 = kilo.usage() || {};
+      out.llm = { calls: u3.total_calls || 0, tokens: u3.total_tokens || 0, cost: Number(Number(u3.total_cost) || 0) };
+    } catch (e) { out.llm = null; }
+    out.ready = {
+      kalshi_key: !!((kalshi.accounts.dry || {}).keyId),
+      llm_configured: !!((ENV.KILO_TOKEN || '') || (ENV.OPENROUTER_API_KEY || '') || (ENV.DEEPSEEK_API_KEY || '')),
+      db_present: fs.existsSync(DB_FILE),
+      state_present: fs.existsSync(STATE_FILE),
+      kalshi_host: kalshi.LIVE_BASE,
+      llm_host: (kilo.active() || {}).base || (kilo.bases && kilo.bases()[0]) || ENV.KILO_BASE_URL || null,
+      // The real "last Kalshi sync" - the provenance stamp of the last market
+      // read. The panel used to print a fixed October date.
+      kalshi_sync_at: (lastProvenance().kalshi || {}).fetched_at || null,
+    };
+    return json(res, out);
+  }
+
   if (p === '/api/data-health') return json(res, FACTS.health());
   if (p === '/api/certainty-scan') {
     // READ ONLY: what the certainty lane sees right now, and exactly what it
@@ -3610,7 +3670,9 @@ if (p === '/api/alpha') {
       tot.n++; tot.wins += o; tot.pnl += pnl;
     }
     const rank = (m) => Array.from(m.entries()).map(([name, c]) => ({
-      name, n: c.n, win_rate: Number((c.wins / c.n).toFixed(3)), pnl: Number(c.pnl.toFixed(2)),
+      // win_rate is a PERCENTAGE, like every other endpoint. It used to be a
+      // fraction (0.783), so any client appending '%' rendered a 100x-lie.
+      name, n: c.n, win_rate: Number((100 * c.wins / c.n).toFixed(1)), pnl: Number(c.pnl.toFixed(2)),
       cents_per_contract: Number((100 * c.pnl / c.n).toFixed(2)),
     })).sort((a, b) => b.cents_per_contract - a.cents_per_contract);
     const hours = rank(byHour), strats = rank(byStrat), bands = rank(byBand), sides = rank(bySide);
@@ -3664,6 +3726,12 @@ if (p === '/api/alpha') {
             broadcast('strategy', name + (ls.running ? ' started' : ' stopped'));
             return json(res, { name, running: ls.running, mode: state.mode, law: 'OPERATOR_LAW_ENFORCED' });
     }
+  // UNNAMED ANALYSIS (2026-11-29). "ANALYSIS OF" in the Recent-closed-trades panel
+  // calls /api/analysis, and that route never existed - the button rendered a raw
+  // 404 inside the panel. Same payload as a named strategy, over the whole book.
+  if (p === '/api/analysis') {
+    return json(res, analysisPayload(null));
+  }
   if ((m = p.match(/^\/api\/strategy\/([^/]+)\/analysis$/))) {
     const name = decodeURIComponent(m[1]);
     if (!LANE_BY_NAME.get(name)) return json(res, { error: 'unknown strategy: ' + name }, 404);
@@ -3686,7 +3754,7 @@ if (p === '/api/alpha') {
         name, label: lane.label,
         description: 'Real ' + (lane.series || 'Kalshi') + ' series vs dry ' + (lane.spot || 'n/a') + ' spot. Model fair value is a dry-volatility normal CDF over the real strike; entries are taken only when the real ask is below fair by the configured edge. DRY fills are paper at the real quoted price.',
         command: 'server.js lane ' + name, running: !!ls.running, pid: null,
-        trades: closed.length, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
+        trades: closed.length, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null,
         realized: Number(rets.reduce((a, b) => a + b, 0).toFixed(2)),
         best: rets.length ? Number(Math.max(...rets).toFixed(2)) : 0,
         worst: rets.length ? Number(Math.min(...rets).toFixed(2)) : 0,
@@ -3706,19 +3774,52 @@ if (p === '/api/alpha') {
   // --- analysis
   undefined
 
+  // --- closed trades as RTF (2026-11-29). The dashboard has advertised a
+  // "Download RTF" link while nothing served it (404): an advertised feature that
+  // did not exist. This is a real export of the SAME authoritative union ledger
+  // the table and the tally above it use, so the file can never disagree with the
+  // page.
+  if (p === '/api/trades/rtf') {
+    const rtfEsc = s => String(s == null ? '' : s).replace(/[\\{}]/g, m => '\\' + m).replace(/\r?\n/g, ' ');
+    const rows = ledgerClosed().slice().reverse();
+    const lines = [];
+    lines.push('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Consolas;}}');
+    lines.push('\\f0\\fs18 Kai-Mirror DRY closed trades - ' + rtfEsc(rows.length) + ' settled, server-authoritative union ledger (lanes + scanner)\\par');
+    lines.push('\\par');
+    for (const t of rows) {
+      lines.push(rtfEsc([
+        String(t.exit_timestamp || '').slice(0, 19),
+        t.market_id, t.side, t.entry_price, t.exit_price, t.quantity, t.pnl, t.strategy,
+      ].join('  |  ')) + '\\par');
+    }
+    lines.push('}');
+    res.writeHead(200, {
+      'Content-Type': 'application/rtf',
+      'Content-Disposition': 'attachment; filename="kai-mirror-dry-trades.rtf"',
+      'Cache-Control': 'no-store',
+    });
+    return res.end(lines.join('\n'));
+  }
+
   // --- recent trades
   if (p === '/api/recent-trades') {
     const page = Math.max(1, Number(u.searchParams.get('page') || 1));
     const per = Math.max(1, Math.min(200, Number(u.searchParams.get('per_page') || 25)));
-    const book = u.searchParams.get('book') === 'dry' ? 'dry' : 'dry';
-    const all = state.dry.closed.slice().reverse();
+    const book = 'dry';
+    // TRUTH (2026-11-29): this used to serve state.dry.closed - the LANES book
+    // ONLY - while the settlement ledger above it counts the UNION (lanes +
+    // scanner). The table therefore read "no closed trades yet" while the ledger
+    // showed 46. Both now read ledgerClosed(), the same authoritative set.
+    const all = ledgerClosed().slice().reverse();
     const total = all.length;
     const pages = Math.max(1, Math.ceil(total / per));
     const slice = all.slice((page - 1) * per, page * per);
-    // total_pnl: exact aggregate over the ENTIRE lane book so the tape can do its
-    // math without paging through history. scanner trades (if any ever land here)
-    // are EXCLUDED so book pnl + lanes pnl never double-counts.
-    return json(res, { page, pages, total, per_page: per, book, trades: slice, total_pnl: Number(all.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)) });
+    return json(res, {
+      page, pages, total, per_page: per, book, trades: slice,
+      lanes_closed: (state.dry.closed || []).length,
+      scanner_closed: scannerClosed().length,
+      total_pnl: Number(all.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
+    });
   }
 
   // --- monitoring panels data
@@ -3748,7 +3849,7 @@ if (p === '/api/alpha') {
       regime,
       trades: d.trades,
       wins: d.wins,
-      win_rate: d.trades ? Number((100 * d.wins / d.trades).toFixed(1)) : 0,
+      win_rate: d.trades ? Number((100 * d.wins / d.trades).toFixed(1)) : null,
       avg_edge: d.edges.length ? Number((d.edges.reduce((a,b)=>a+b,0) / d.edges.length).toFixed(4)) : 0,
       pnl: Number(d.pnl.toFixed(2))
     }));
@@ -3768,7 +3869,7 @@ if (p === '/api/alpha') {
       signal,
       trades: d.trades,
       wins: d.wins,
-      win_rate: d.trades ? Number((100 * d.wins / d.trades).toFixed(1)) : 0,
+      win_rate: d.trades ? Number((100 * d.wins / d.trades).toFixed(1)) : null,
       weight: signalWeights[signal] || 0,
       pnl: Number(d.pnl.toFixed(2))
     }));
@@ -3907,14 +4008,21 @@ if (p === '/api/alpha') {
         if (b.query_type === 'monitoring') {
           const by_exit_reason = ctx.by_exit_reason || [];
 
-          // Regime win rate (using exit reasons as proxy for regime)
+          // Regime win rate (using exit reasons as proxy for regime). These used
+          // to be HARDCODED to 0 win rate and $0 P&L for every row, so the
+          // dashboard's "Regime Win Rate" table showed fabricated zeros while real
+          // trades sat in the book. The values now come from byKey's real tallies.
           const by_regime = (ctx.by_exit_reason || []).map(function(r) {
-            return { regime: r.reason, trades: r.trades, win_rate: 0, pnl: 0 };
+            return {
+              regime: r.reason, trades: r.trades, wins: r.wins,
+              win_rate: (r.win_rate == null ? null : r.win_rate),
+              pnl: (r.pnl == null ? 0 : r.pnl),
+            };
           });
 
           // Signal attribution (using strategies as proxy)
           const by_signal = (ctx.by_strategy || []).map(function(s) {
-            return { signal: s.strategy, trades: s.trades, win_rate: s.win_rate || 0, pnl: s.pnl || 0 };
+            return { signal: s.strategy, trades: s.trades, win_rate: (s.win_rate == null ? null : s.win_rate), pnl: s.pnl || 0 };
           });
 
           // Kelly efficiency
@@ -4011,7 +4119,7 @@ function analysisPayload(strategy) {
   const band = (p2) => p2 < 0.2 ? '0.00-0.20' : p2 < 0.4 ? '0.20-0.40' : p2 < 0.6 ? '0.40-0.60' : p2 < 0.8 ? '0.60-0.80' : '0.80-1.00';
   const byPrice = byKey(t => band(t.entry_price || 0)).map(r => ({ band: r.key, trades: r.trades, win_rate: r.win_rate, pnl: r.pnl }));
   const byHour = byKey(t => String(t.exit_timestamp).slice(11, 13)).map(r => ({ hour: r.key, trades: r.trades, win_rate: r.win_rate, pnl: r.pnl })).sort((a, b) => a.hour.localeCompare(b.hour));
-  const byExit = byKey(t => t.exit_reason || 'unknown').map(r => ({ reason: r.key, trades: r.trades }));
+  const byExit = byKey(t => t.exit_reason || 'unknown').map(r => ({ reason: r.key, trades: r.trades, wins: r.wins, win_rate: r.win_rate, pnl: r.pnl }));
   const winnerHold = closed.filter(t => t.pnl > 0).map(t => t.hold_seconds || 0);
   const loserHold = closed.filter(t => t.pnl <= 0).map(t => t.hold_seconds || 0);
   const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
@@ -4026,7 +4134,7 @@ function analysisPayload(strategy) {
   if (winnerHold.length && loserHold.length && avg(loserHold) > avg(winnerHold) * 1.3) recommendations.push('Losers are held longer than winners (avg ' + Math.round(avg(loserHold)) + 's vs ' + Math.round(avg(winnerHold)) + 's) - the stop is doing work, the take-profit may be late.');
   if (!recommendations.length) recommendations.push('Add /api/ai/analyze to have the Kilo model critique this book.');
   return {
-    scope: strategy || 'all', trades: closed.length, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
+    scope: strategy || 'all', trades: closed.length, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null,
     total_pnl: Number(rets.reduce((a, b) => a + b, 0).toFixed(2)),
     avg_pnl: Number(avg(rets).toFixed(2)),
     best: rets.length ? Number(Math.max(...rets).toFixed(2)) : 0,
@@ -4059,7 +4167,7 @@ function dryBookPayload() {
     open_positions: positions.length,
     closed_trades: closed.length,
     wins, losses: closed.length - wins,
-    win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0,
+    win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null,
     today: todayStats(closed),
     curve: curveFromClosed(closed),
     positions: positions.map(p => ({

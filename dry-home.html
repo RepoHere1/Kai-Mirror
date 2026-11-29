@@ -406,7 +406,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
       <a id="modeDry" class="modebtn dry on" href="/dry">DRY</a>
     </div>
   </div>
-  <div class="stamp">Rendered 2026-10-19 11:57:21</div>
+  <div class="stamp" id="renderStamp">Rendered &mdash;</div>
 </header>
 
 <!-- ============ spacer ============ -->
@@ -424,7 +424,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   <div class="tile">
     <div class="k">Engine</div>
     <div class="v"><span class="pill ok"><span class="dot pulse"></span>ONLINE</span></div>
-    <div class="s" id="tUptime">up 244m</div>
+    <div class="s" id="tUptime">up &mdash;</div>
   </div>
 
   <div class="tile">
@@ -449,14 +449,14 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
 
   <div class="tile">
     <div class="k">AI spend today</div>
-    <div class="v" id="tAiSpend">$0.00</div>
-    <div class="s">of $10.00 budget</div>
+    <div class="v" id="tAiSpend">&mdash;</div>
+    <div class="s" id="tAiSpendNote">waiting for the LLM log&hellip;</div>
   </div>
 
   <div class="tile">
     <div class="k">Strategies dry</div>
-    <div class="v" id="tRunning">9</div>
-    <div class="s">of 9 available</div>
+    <div class="v" id="tRunning">&mdash;</div>
+    <div class="s" id="tRunningNote">of &mdash; available</div>
   </div>
 </div>
 
@@ -496,10 +496,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   <div class="pb" id="calibBodyWrap" style="display:none"><div class="scroll">
   <table><thead><tr><th>Entry fair band</th><th class="num">Trades</th><th class="num">Wins</th><th class="num">Win %</th><th class="num">Net $</th></tr></thead>
   <tbody id="fairBandsBody">
-    <tr><td>0.55-0.65</td><td class="num">984</td><td class="num">631</td><td class="num">64.1%</td><td class="num up">$166.07</td></tr>
-    <tr><td>0.65-0.75</td><td class="num">750</td><td class="num">525</td><td class="num">70.0%</td><td class="num up">$110.97</td></tr>
-    <tr><td>0.75-0.85</td><td class="num">1221</td><td class="num">918</td><td class="num">75.2%</td><td class="num up">$102.33</td></tr>
-    <tr><td>0.85 up</td><td class="num">1983</td><td class="num">1312</td><td class="num">66.2%</td><td class="num down">$-198.61</td></tr>
+    <tr><td colspan="5" class="empty">Loading&hellip;</td></tr>
   </tbody></table>
   </div></div>
 </div>
@@ -543,216 +540,216 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   </div>
   <div class="pb">
     <div class="cards">
-      <div class="card hot" id="card-btc_updown" onclick="openStrategy('btc_updown')">
+      <div class="card" id="card-btc_updown" onclick="openStrategy('btc_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">BTC 15-Min Up/Down</div>
+            <div class="clabel" id="lbl-btc_updown">BTC 15-Min Up/Down</div>
             <div class="mono cname">btc_updown</div>
           </div>
-          <span class="pill ok" id="pill-btc_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-btc_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-btc_updown">proof: cycle 2.8s ago</div>
+        <div class="cproof mono" id="hb-btc_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-btc_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-btc_updown-trades">559</b><span>trades</span></div>
-          <div><b id="c-btc_updown-pnl" class="up">$70.47</b><span>realized</span></div>
-          <div><b id="c-btc_updown-win">78.0%</b><span>win rate</span></div>
-          <div><b id="c-btc_updown-open">0</b><span>open</span></div>
+          <div><b id="c-btc_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-btc_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-btc_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-btc_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-btc_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-btc_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-btc_updown" onclick="toggleStrategy('btc_updown')">Stop</button>
              <button onclick="showAnalysis('btc_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-btc_1h_updown" onclick="openStrategy('btc_1h_updown')">
+      <div class="card" id="card-btc_1h_updown" onclick="openStrategy('btc_1h_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">BTC 1-Hour Up/Down</div>
+            <div class="clabel" id="lbl-btc_1h_updown">BTC Daily Ladder</div>
             <div class="mono cname">btc_1h_updown</div>
           </div>
-          <span class="pill ok" id="pill-btc_1h_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-btc_1h_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-btc_1h_updown">proof: cycle 2.9s ago</div>
+        <div class="cproof mono" id="hb-btc_1h_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-btc_1h_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-btc_1h_updown-trades">301</b><span>trades</span></div>
-          <div><b id="c-btc_1h_updown-pnl" class="up">$37.00</b><span>realized</span></div>
-          <div><b id="c-btc_1h_updown-win">74.4%</b><span>win rate</span></div>
-          <div><b id="c-btc_1h_updown-open">0</b><span>open</span></div>
+          <div><b id="c-btc_1h_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-btc_1h_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-btc_1h_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-btc_1h_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-btc_1h_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-btc_1h_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-btc_1h_updown" onclick="toggleStrategy('btc_1h_updown')">Stop</button>
              <button onclick="showAnalysis('btc_1h_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-eth_updown" onclick="openStrategy('eth_updown')">
+      <div class="card" id="card-eth_updown" onclick="openStrategy('eth_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">ETH 15-Min Up/Down</div>
+            <div class="clabel" id="lbl-eth_updown">ETH 15-Min Up/Down</div>
             <div class="mono cname">eth_updown</div>
           </div>
-          <span class="pill ok" id="pill-eth_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-eth_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-eth_updown">proof: cycle 3.9s ago</div>
+        <div class="cproof mono" id="hb-eth_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-eth_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-eth_updown-trades">0</b><span>trades</span></div>
-          <div><b id="c-eth_updown-pnl" class="flat">$0.00</b><span>realized</span></div>
-          <div><b id="c-eth_updown-win">0.0%</b><span>win rate</span></div>
-          <div><b id="c-eth_updown-open">0</b><span>open</span></div>
+          <div><b id="c-eth_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-eth_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-eth_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-eth_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-eth_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-eth_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-eth_updown" onclick="toggleStrategy('eth_updown')">Stop</button>
              <button onclick="showAnalysis('eth_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-eth_1h_updown" onclick="openStrategy('eth_1h_updown')">
+      <div class="card" id="card-eth_1h_updown" onclick="openStrategy('eth_1h_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">ETH 1-Hour Up/Down</div>
+            <div class="clabel" id="lbl-eth_1h_updown">ETH Daily Ladder</div>
             <div class="mono cname">eth_1h_updown</div>
           </div>
-          <span class="pill ok" id="pill-eth_1h_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-eth_1h_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-eth_1h_updown">proof: cycle 4.9s ago</div>
+        <div class="cproof mono" id="hb-eth_1h_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-eth_1h_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-eth_1h_updown-trades">81</b><span>trades</span></div>
-          <div><b id="c-eth_1h_updown-pnl" class="up">$0.40</b><span>realized</span></div>
-          <div><b id="c-eth_1h_updown-win">58.0%</b><span>win rate</span></div>
-          <div><b id="c-eth_1h_updown-open">0</b><span>open</span></div>
+          <div><b id="c-eth_1h_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-eth_1h_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-eth_1h_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-eth_1h_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-eth_1h_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-eth_1h_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-eth_1h_updown" onclick="toggleStrategy('eth_1h_updown')">Stop</button>
              <button onclick="showAnalysis('eth_1h_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-hyperliquid_updown" onclick="openStrategy('hyperliquid_updown')">
+      <div class="card" id="card-hyperliquid_updown" onclick="openStrategy('hyperliquid_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">Hyperliquid (HYPE) 15-Min Up/Down</div>
+            <div class="clabel" id="lbl-hyperliquid_updown">Hyperliquid Up/Down</div>
             <div class="mono cname">hyperliquid_updown</div>
           </div>
-          <span class="pill ok" id="pill-hyperliquid_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-hyperliquid_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-hyperliquid_updown">proof: cycle 2.9s ago</div>
+        <div class="cproof mono" id="hb-hyperliquid_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-hyperliquid_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-hyperliquid_updown-trades">556</b><span>trades</span></div>
-          <div><b id="c-hyperliquid_updown-pnl" class="up">$31.91</b><span>realized</span></div>
-          <div><b id="c-hyperliquid_updown-win">66.5%</b><span>win rate</span></div>
-          <div><b id="c-hyperliquid_updown-open">0</b><span>open</span></div>
+          <div><b id="c-hyperliquid_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-hyperliquid_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-hyperliquid_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-hyperliquid_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-hyperliquid_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-hyperliquid_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-hyperliquid_updown" onclick="toggleStrategy('hyperliquid_updown')">Stop</button>
              <button onclick="showAnalysis('hyperliquid_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-hyperliquid_1h_updown" onclick="openStrategy('hyperliquid_1h_updown')">
+      <div class="card" id="card-hyperliquid_1h_updown" onclick="openStrategy('hyperliquid_1h_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">Hyperliquid (HYPE) 1-Hour Up/Down</div>
+            <div class="clabel" id="lbl-hyperliquid_1h_updown">Hyperliquid 1-Hour</div>
             <div class="mono cname">hyperliquid_1h_updown</div>
           </div>
-          <span class="pill ok" id="pill-hyperliquid_1h_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-hyperliquid_1h_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-hyperliquid_1h_updown">proof: cycle 2.9s ago</div>
+        <div class="cproof mono" id="hb-hyperliquid_1h_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-hyperliquid_1h_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-hyperliquid_1h_updown-trades">0</b><span>trades</span></div>
-          <div><b id="c-hyperliquid_1h_updown-pnl" class="flat">$0.00</b><span>realized</span></div>
-          <div><b id="c-hyperliquid_1h_updown-win">0.0%</b><span>win rate</span></div>
-          <div><b id="c-hyperliquid_1h_updown-open">0</b><span>open</span></div>
+          <div><b id="c-hyperliquid_1h_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-hyperliquid_1h_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-hyperliquid_1h_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-hyperliquid_1h_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-hyperliquid_1h_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-hyperliquid_1h_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-hyperliquid_1h_updown" onclick="toggleStrategy('hyperliquid_1h_updown')">Stop</button>
              <button onclick="showAnalysis('hyperliquid_1h_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-xrp_updown" onclick="openStrategy('xrp_updown')">
+      <div class="card" id="card-xrp_updown" onclick="openStrategy('xrp_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">XRP 15-Min Up/Down</div>
+            <div class="clabel" id="lbl-xrp_updown">XRP 15-Min Up/Down</div>
             <div class="mono cname">xrp_updown</div>
           </div>
-          <span class="pill ok" id="pill-xrp_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-xrp_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-xrp_updown">proof: cycle 2.8s ago</div>
+        <div class="cproof mono" id="hb-xrp_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-xrp_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-xrp_updown-trades">251</b><span>trades</span></div>
-          <div><b id="c-xrp_updown-pnl" class="up">$27.11</b><span>realized</span></div>
-          <div><b id="c-xrp_updown-win">82.5%</b><span>win rate</span></div>
-          <div><b id="c-xrp_updown-open">0</b><span>open</span></div>
+          <div><b id="c-xrp_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-xrp_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-xrp_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-xrp_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-xrp_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-xrp_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-xrp_updown" onclick="toggleStrategy('xrp_updown')">Stop</button>
              <button onclick="showAnalysis('xrp_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-xrp_1h_updown" onclick="openStrategy('xrp_1h_updown')">
+      <div class="card" id="card-xrp_1h_updown" onclick="openStrategy('xrp_1h_updown')">
         <div class="ctop">
           <div>
-            <div class="clabel">XRP 1-Hour Up/Down</div>
+            <div class="clabel" id="lbl-xrp_1h_updown">XRP Daily Ladder</div>
             <div class="mono cname">xrp_1h_updown</div>
           </div>
-          <span class="pill ok" id="pill-xrp_1h_updown"><span class="dot pulse"></span>running</span>
+          <span class="pill" id="pill-xrp_1h_updown">&mdash;</span>
         </div>
-        <div class="cproof mono" id="hb-xrp_1h_updown">proof: cycle 3.9s ago</div>
+        <div class="cproof mono" id="hb-xrp_1h_updown">proof: &mdash;</div>
         <div class="cchart"><canvas id="spark-xrp_1h_updown" height="104"></canvas></div>
         <div class="cstats">
-          <div><b id="c-xrp_1h_updown-trades">41</b><span>trades</span></div>
-          <div><b id="c-xrp_1h_updown-pnl" class="down">$-8.29</b><span>realized</span></div>
-          <div><b id="c-xrp_1h_updown-win">63.4%</b><span>win rate</span></div>
-          <div><b id="c-xrp_1h_updown-open">0</b><span>open</span></div>
+          <div><b id="c-xrp_1h_updown-trades">&mdash;</b><span>trades</span></div>
+          <div><b id="c-xrp_1h_updown-pnl" class="flat">&mdash;</b><span>realized</span></div>
+          <div><b id="c-xrp_1h_updown-win">&mdash;</b><span>win rate</span></div>
+          <div><b id="c-xrp_1h_updown-open">&mdash;</b><span>open</span></div>
         </div>
          <div class="cfoot">
-           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-xrp_1h_updown-dep">$0.00</span></span>
+           <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-xrp_1h_updown-dep">$&mdash;</span></span>
            <span class="bar" onclick="event.stopPropagation()">
              <button id="btn-xrp_1h_updown" onclick="toggleStrategy('xrp_1h_updown')">Stop</button>
              <button onclick="showAnalysis('xrp_1h_updown')">ANALYSIS OF</button>
            </span>
          </div>
       </div>
-      <div class="card hot" id="card-certainty" onclick="openStrategy('certainty')">
+      <div class="card" id="card-certainty" onclick="openStrategy('certainty')">
          <div class="ctop">
            <div>
-             <div class="clabel">Certainty Lane (WS verdict)</div>
+             <div class="clabel" id="lbl-certainty">CERTAINTY (near-expiry)</div>
              <div class="mono cname">certainty</div>
            </div>
-           <span class="pill ok" id="pill-certainty"><span class="dot pulse"></span>running</span>
+           <span class="pill" id="pill-certainty">&mdash;</span>
          </div>
-         <div class="cproof mono" id="hb-certainty">proof: cycle -</div>
+         <div class="cproof mono" id="hb-certainty">proof: &mdash;</div>
          <div class="cchart"><canvas id="spark-certainty" height="104"></canvas></div>
          <div class="cstats">
-           <div><b id="c-certainty-trades">0</b><span>trades</span></div>
-           <div><b id="c-certainty-pnl" class="flat">$0.00</b><span>realized</span></div>
-           <div><b id="c-certainty-win">0.0%</b><span>win rate</span></div>
-           <div><b id="c-certainty-open">0</b><span>open</span></div>
+           <div><b id="c-certainty-trades">&mdash;</b><span>trades</span></div>
+           <div><b id="c-certainty-pnl" class="flat">&mdash;</b><span>realized</span></div>
+           <div><b id="c-certainty-win">&mdash;</b><span>win rate</span></div>
+           <div><b id="c-certainty-open">&mdash;</b><span>open</span></div>
          </div>
           <div class="cfoot">
-            <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-certainty-dep">$0.00</span></span>
+            <span class="mono" style="color:var(--faint)">BUY AMT <span id="c-certainty-dep">$&mdash;</span></span>
             <span class="bar" onclick="event.stopPropagation()">
               <button id="btn-certainty" onclick="toggleStrategy('certainty')">Stop</button>
               <button onclick="showAnalysis('certainty')">ANALYSIS OF</button>
@@ -812,7 +809,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
           </tbody></table>
         </div>
         <div class="cfoot">
-          <span class="mono" style="color:var(--faint)">|z|&ge;<span id="sub-cert-minz">3</span> &middot; sniper |z|&ge;<span id="sub-cert-snz">4</span> &amp; &tau;&le;<span id="sub-cert-snt">150</span>s &middot; feed&le;<span id="sub-cert-feed">2</span>s</span>
+          <span class="mono" style="color:var(--faint)">|z|&ge;<span id="sub-cert-minz">&ndash;</span> &middot; sniper |z|&ge;<span id="sub-cert-snz">&ndash;</span> &amp; &tau;&le;<span id="sub-cert-snt">&ndash;</span>s &middot; feed&le;<span id="sub-cert-feed">&ndash;</span>s</span>
           <span class="bar" onclick="event.stopPropagation()">
             <button onclick="refreshSubsystems(true)">RESCAN</button>
           </span>
@@ -960,10 +957,10 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
      and the panel is tall. -->
 <div class="panel" id="feedsPanel" style="margin-bottom:12px">
     <div class="ph" style="cursor:pointer" onclick="toggleFeeds()">
-      <h2>DRY feeds &amp;amp; account "" simulated</h2>
+      <h2>DRY feeds &amp; account &mdash; simulated</h2>
       <span class="note">
         <span id="feedToggle" style="cursor:pointer;font-weight:600">hide</span>
-        &middot; synced 2026-10-19 11:56:37
+        &middot; synced <span id="feedsSynced">&mdash;</span>
       </span>
     </div>
   <div id="feedsBody">
@@ -982,7 +979,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
         <div class="ctop">
           <div>
             <div class="clabel">Kalshi BTC 15-min</div>
-            <div class="mono cname" id="k15Ticker">KXBTC15M-26OCT190800-00</div>
+            <div class="mono cname" id="k15Ticker">&mdash;</div>
           </div>
           <span class="pill" id="k15Pill">--</span>
         </div>
@@ -1005,13 +1002,13 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
         </div>
         <div class="cchart" style="height:130px"><canvas id="accountChart"></canvas></div>
         <div class="cstats">
-          <div><b id="acctEquity">$480.76</b><span>equity</span></div>
-          <div><b id="acctToday" class="flat">$0.00</b><span>today</span></div>
-          <div><b id="acctWin">0.0%</b><span>today WR</span></div>
-          <div><b id="acctOpen">0</b><span>open</span></div>
+          <div><b id="acctEquity">&mdash;</b><span>equity</span></div>
+          <div><b id="acctToday" class="flat">&mdash;</b><span>today</span></div>
+          <div><b id="acctWin">&mdash;</b><span>today WR</span></div>
+          <div><b id="acctOpen">&mdash;</b><span>open</span></div>
         </div>
         <div class="cfoot">
-          <span class="mono" style="color:var(--faint)" id="acctFoot">cash $480.76 &middot; 0 trades today</span>
+          <span class="mono" style="color:var(--faint)" id="acctFoot">waiting for the server ledger&hellip;</span>
         </div>
       </div>
     </div>
@@ -1020,50 +1017,32 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
       The contract resolves on the 60-second average of <b>CF Benchmarks BRTI</b> against the
       previous window, so dry spot is a <b>proxy</b> for the settlement value, not the value itself.
       Spot vs target right now:
-      <b class="mono">+72.31</b>
+      <b class="mono" id="spotVsTarget">&mdash;</b>
     </p>
   </div>
 </div>
 
 <!-- ============ readiness + inventory ============ -->
+<!-- Both panels are rendered ENTIRELY from /api/inventory, so this markup carries
+     no data at all. The old version listed a database that does not exist here
+     (markets / trade_logs / llm_queries inside /data/trading_system.db - that is
+     a different project), with hand-typed row counts, an unverifiable
+     "configured / present / volume" pill on every row, and a "12 backups every
+     6h" claim for a backup routine that was never written. It also carried an
+     extra </div> that over-closed the layout. -->
 <div class="row two">
   <div class="panel">
-    <div class="ph"><h2>System readiness</h2><span class="note">what is and isn't wired up</span></div>
+    <div class="ph"><h2>System readiness</h2><span class="note">read live from the running process</span></div>
     <div class="pb">
-      <dl class="kv">
-        <dt>Kalshi API credentials</dt>
-        <dd><span class="pill ok">configured</span></dd>
-        <dt>OpenRouter API key</dt>
-        <dd><span class="pill ok">configured</span></dd>
-        <dt>Database</dt>
-        <dd><span class="pill ok">present</span></dd>
-        <dt>Database persistence</dt>
-        <dd><span class="pill ok">volume</span></dd>
-        <dt>Last Kalshi sync</dt><dd>2026-10-19 11:56:37</dd>
-        <dt>Database path</dt><dd class="mono" style="color:var(--faint)">/data/trading_system.db</dd>
-        <dt>Database backups</dt><dd id="dBackups">12 (every 6h, keeps 12)</dd>
-      </dl>
-
+      <dl class="kv" id="readyBody"><dt>status</dt><dd>loading&hellip;</dd></dl>
     </div>
   </div>
 
   <div class="panel">
-    <div class="ph"><h2>Data inventory</h2><span class="note">row counts per table</span></div>
+    <div class="ph"><h2>Data inventory</h2><span class="note" id="invNote">loading&hellip;</span></div>
     <div class="pb">
-      <dl class="kv">
-        <dt class="mono">markets</dt><dd>18231</dd>
-        <dt class="mono">positions</dt><dd>5353</dd>
-        <dt class="mono">trade_logs</dt><dd>5149</dd>
-        <dt class="mono">market_analyses</dt><dd>0</dd>
-        <dt class="mono">daily_cost_tracking</dt><dd>0</dd>
-        <dt class="mono">llm_queries</dt><dd>28924</dd>
-        <dt class="mono">analysis_reports</dt><dd>0</dd>
-        <dt>LLM queries logged</dt><dd>28924</dd>
-        <dt>LLM tokens used</dt><dd>7832667</dd>
-        <dt>LLM spend (all time)</dt><dd>$74.4222</dd>
-      </dl>
+      <dl class="kv" id="invBody"><dt>status</dt><dd>loading&hellip;</dd></dl>
     </div>
-  </div>
   </div>
 </div>
 
@@ -1079,7 +1058,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
       <dl class="kv">
         <dt>Ledger status</dt>
         <dd><span class="pill ok" id="dryConnPill">simulated</span></dd>
-        <dt>Settled cash</dt><dd id="dryBalance">$0.00</dd>
+        <dt>Settled cash</dt><dd id="dryBalance">&mdash;</dd>
         <dt>Equity (cash + open mark)</dt><dd id="dryPortfolio">-</dd>
         <dt>Open positions</dt><dd id="dryOpenPos">-</dd>
         <dt>Closed P&amp;L</dt><dd id="dryRealized">-</dd>
@@ -1128,7 +1107,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
 <!-- ============ positions + equity ============ -->
 <div class="row two">
   <div class="panel">
-    <div class="ph"><h2>Open positions</h2><span class="note" id="posCount">0 rows</span></div>
+    <div class="ph"><h2>Open positions</h2><span class="note" id="posCount">&mdash;</span></div>
     <div class="scroll">
       <table><thead><tr><th>Market</th><th>Title</th><th>Side</th><th class="num">Entry</th><th class="num">Qty</th><th>Strategy</th><th class="num">Stop</th><th class="num">Take</th></tr></thead>
       <tbody id="posBody"><tr><td colspan="8" class="empty">No open positions.</td></tr></tbody></table>
@@ -1153,7 +1132,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   <div class="panel">
     <div class="ph">
       <h2>Recent closed trades</h2>
-      <span class="note" id="recentTradesSummary">25 most recent</span>
+      <span class="note" id="recentTradesSummary">&mdash;</span>
       <span class="bar">
         <button onclick="showAnalysis()">ANALYSIS OF</button>
         <a class="tag" href="/api/trades/rtf">Download RTF</a>
@@ -1161,306 +1140,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
     </div>
     <div class="scroll">
     <table><thead><tr><th>Market</th><th>Title</th><th>Side</th><th class="num">Entry</th><th class="num">Exit</th><th class="num">Qty</th><th class="num">BUY AMT $$$</th><th class="num">P&amp;L</th><th>Strategy</th><th>Exited</th></tr></thead><tbody id="recentTradesBody">
-      <tr>
-        <td class="mono" title="KXETH15M-26OCT161245-45">KXETH15M-26OCT161245-45</td>
-          <td>ETH15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.650</td>
-        <td class="num">0.543</td>
-        <td class="num">1</td>
-        <td class="num">0.65</td>
-        <td class="num down">-0.14</td>
-        <td><span class="tag">eth_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:33</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXETH15M-26OCT161245-45">KXETH15M-26OCT161245-45</td>
-          <td>ETH15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.660</td>
-        <td class="num">0.551</td>
-        <td class="num">1</td>
-        <td class="num">0.66</td>
-        <td class="num down">-0.14</td>
-        <td><span class="tag">eth_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:33</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPE15M-26OCT161245-45">KXHYPE15M-26OCT161245-45</td>
-          <td>HYPE15M - Oct 16 2026 12:45</td>
-        <td>YES</td>
-        <td class="num">0.520</td>
-        <td class="num">0.585</td>
-        <td class="num">1</td>
-        <td class="num">0.52</td>
-        <td class="num up">0.03</td>
-        <td><span class="tag">hyperliquid_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:33</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPE15M-26OCT161245-45">KXHYPE15M-26OCT161245-45</td>
-          <td>HYPE15M - Oct 16 2026 12:45</td>
-        <td>YES</td>
-        <td class="num">0.520</td>
-        <td class="num">0.585</td>
-        <td class="num">1</td>
-        <td class="num">0.52</td>
-        <td class="num up">0.03</td>
-        <td><span class="tag">hyperliquid_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:33</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXETH15M-26OCT161245-45">KXETH15M-26OCT161245-45</td>
-          <td>ETH15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.710</td>
-        <td class="num">0.593</td>
-        <td class="num">1</td>
-        <td class="num">0.71</td>
-        <td class="num down">-0.15</td>
-        <td><span class="tag">eth_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:32</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXXRP15M-26OCT161245-45">KXXRP15M-26OCT161245-45</td>
-          <td>XRP15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.590</td>
-        <td class="num">0.493</td>
-        <td class="num">1</td>
-        <td class="num">0.59</td>
-        <td class="num down">-0.13</td>
-        <td><span class="tag">xrp_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:32</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPE15M-26OCT161245-45">KXHYPE15M-26OCT161245-45</td>
-          <td>HYPE15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.640</td>
-        <td class="num">0.534</td>
-        <td class="num">1</td>
-        <td class="num">0.64</td>
-        <td class="num down">-0.14</td>
-        <td><span class="tag">hyperliquid_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:32</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPE15M-26OCT161245-45">KXHYPE15M-26OCT161245-45</td>
-          <td>HYPE15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.640</td>
-        <td class="num">0.534</td>
-        <td class="num">1</td>
-        <td class="num">0.64</td>
-        <td class="num down">-0.14</td>
-        <td><span class="tag">hyperliquid_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:32</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXXRP15M-26OCT161245-45">KXXRP15M-26OCT161245-45</td>
-          <td>XRP15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.660</td>
-        <td class="num">0.551</td>
-        <td class="num">1</td>
-        <td class="num">0.66</td>
-        <td class="num down">-0.14</td>
-        <td><span class="tag">xrp_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:32</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXXRP15M-26OCT161245-45">KXXRP15M-26OCT161245-45</td>
-          <td>XRP15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.660</td>
-        <td class="num">0.551</td>
-        <td class="num">1</td>
-        <td class="num">0.66</td>
-        <td class="num down">-0.14</td>
-        <td><span class="tag">xrp_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:32</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXETH15M-26OCT161245-45">KXETH15M-26OCT161245-45</td>
-          <td>ETH15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.650</td>
-        <td class="num">0.705</td>
-        <td class="num">1</td>
-        <td class="num">0.65</td>
-        <td class="num up">0.02</td>
-        <td><span class="tag">eth_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:31</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXETH15M-26OCT161245-45">KXETH15M-26OCT161245-45</td>
-          <td>ETH15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.610</td>
-        <td class="num">0.665</td>
-        <td class="num">1</td>
-        <td class="num">0.61</td>
-        <td class="num up">0.03</td>
-        <td><span class="tag">eth_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:31</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXXRP15M-26OCT161245-45">KXXRP15M-26OCT161245-45</td>
-          <td>XRP15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.590</td>
-        <td class="num">0.665</td>
-        <td class="num">1</td>
-        <td class="num">0.59</td>
-        <td class="num up">0.05</td>
-        <td><span class="tag">xrp_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:31</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXXRP15M-26OCT161245-45">KXXRP15M-26OCT161245-45</td>
-          <td>XRP15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.590</td>
-        <td class="num">0.685</td>
-        <td class="num">1</td>
-        <td class="num">0.59</td>
-        <td class="num up">0.07</td>
-        <td><span class="tag">xrp_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:30</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPED-26OCT1613-T78.9999">KXHYPED-26OCT1613-T78.99</td>
-          <td>HYPED - T78.9999</td>
-        <td>YES</td>
-        <td class="num">0.640</td>
-        <td class="num">0.570</td>
-        <td class="num">1</td>
-        <td class="num">0.64</td>
-        <td class="num down">-0.1</td>
-        <td><span class="tag">hyperliquid_1h_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:30</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXXRP15M-26OCT161245-45">KXXRP15M-26OCT161245-45</td>
-          <td>XRP15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.590</td>
-        <td class="num">0.655</td>
-        <td class="num">1</td>
-        <td class="num">0.59</td>
-        <td class="num up">0.04</td>
-        <td><span class="tag">xrp_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:30</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXXRP15M-26OCT161245-45">KXXRP15M-26OCT161245-45</td>
-          <td>XRP15M - Oct 16 2026 12:45</td>
-        <td>NO</td>
-        <td class="num">0.590</td>
-        <td class="num">0.655</td>
-        <td class="num">1</td>
-        <td class="num">0.59</td>
-        <td class="num up">0.04</td>
-        <td><span class="tag">xrp_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:30</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPED-26OCT1613-T78.9999">KXHYPED-26OCT1613-T78.99</td>
-          <td>HYPED - T78.9999</td>
-        <td>YES</td>
-        <td class="num">0.640</td>
-        <td class="num">0.570</td>
-        <td class="num">1</td>
-        <td class="num">0.64</td>
-        <td class="num down">-0.1</td>
-        <td><span class="tag">hyperliquid_1h_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:30</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPED-26OCT1613-T78.9999">KXHYPED-26OCT1613-T78.99</td>
-          <td>HYPED - T78.9999</td>
-        <td>YES</td>
-        <td class="num">0.710</td>
-        <td class="num">0.610</td>
-        <td class="num">1</td>
-        <td class="num">0.71</td>
-        <td class="num down">-0.13</td>
-        <td><span class="tag">hyperliquid_1h_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:29</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPED-26OCT1613-T78.9999">KXHYPED-26OCT1613-T78.99</td>
-          <td>HYPED - T78.9999</td>
-        <td>YES</td>
-        <td class="num">0.710</td>
-        <td class="num">0.593</td>
-        <td class="num">1</td>
-        <td class="num">0.71</td>
-        <td class="num down">-0.15</td>
-        <td><span class="tag">hyperliquid_1h_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:29</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPED-26OCT1613-T79.2499">KXHYPED-26OCT1613-T79.24</td>
-          <td>HYPED - T79.2499</td>
-        <td>NO</td>
-        <td class="num">0.590</td>
-        <td class="num">0.670</td>
-        <td class="num">1</td>
-        <td class="num">0.59</td>
-        <td class="num up">0.05</td>
-        <td><span class="tag">hyperliquid_1h_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:29</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPED-26OCT1613-T79.2499">KXHYPED-26OCT1613-T79.24</td>
-          <td>HYPED - T79.2499</td>
-        <td>NO</td>
-        <td class="num">0.590</td>
-        <td class="num">0.670</td>
-        <td class="num">1</td>
-        <td class="num">0.59</td>
-        <td class="num up">0.05</td>
-        <td><span class="tag">hyperliquid_1h_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:29</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPE15M-26OCT161230-30">KXHYPE15M-26OCT161230-30</td>
-          <td>HYPE15M - Oct 16 2026 12:30</td>
-        <td>YES</td>
-        <td class="num">0.690</td>
-        <td class="num">0.620</td>
-        <td class="num">1</td>
-        <td class="num">0.69</td>
-        <td class="num down">-0.1</td>
-        <td><span class="tag">hyperliquid_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:27</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPE15M-26OCT161230-30">KXHYPE15M-26OCT161230-30</td>
-          <td>HYPE15M - Oct 16 2026 12:30</td>
-        <td>YES</td>
-        <td class="num">0.740</td>
-        <td class="num">0.618</td>
-        <td class="num">1</td>
-        <td class="num">0.74</td>
-        <td class="num down">-0.15</td>
-        <td><span class="tag">hyperliquid_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:27</td>
-      </tr>
-      <tr>
-        <td class="mono" title="KXHYPE15M-26OCT161230-30">KXHYPE15M-26OCT161230-30</td>
-          <td>HYPE15M - Oct 16 2026 12:30</td>
-        <td>YES</td>
-        <td class="num">0.580</td>
-        <td class="num">0.495</td>
-        <td class="num">1</td>
-        <td class="num">0.58</td>
-        <td class="num down">-0.11</td>
-        <td><span class="tag">hyperliquid_updown</span></td>
-        <td class="mono" style="color:var(--faint)">2026-10-16T16:25</td>
-      </tr>
+      <tr><td colspan="10" class="empty">Loading closed trades&hellip;</td></tr>
     </tbody></table>
     </div>
     <div class="bar" style="justify-content:flex-end;padding:10px 14px">
@@ -1573,106 +1253,7 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
 <div class="row half">
   <div class="panel">
     <div class="ph"><h2>Log tail</h2><span class="bar"><input type="text" id="logLines" value="100" style="width:64px"><button onclick="loadLogs()">Load</button></span></div>
-    <div class="pb"><pre id="logOutput">{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3267, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2419.98, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:56:42,230 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:42,261 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:56:42,273 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:56:42,273 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:42,277 - trading_system.profit_taking - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:56:42,277 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:42,280 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:56:42,285 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:42,285 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:42[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3268, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2419.96, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:56:46,630 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:46,674 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:56:46,693 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:56:46,693 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:46,697 - trading_system.profit_taking - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:56:46,697 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:46,700 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:56:46,705 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:46,705 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:46[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3269, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2419.81, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:56:51,021 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:51,052 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:56:51,066 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:56:51,066 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:51,071 - trading_system.profit_taking - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:56:51,071 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:51,074 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:56:51,079 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:51,079 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:51[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3270, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2419.64, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:56:55,403 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:55,433 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:56:55,444 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:56:55,445 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:55,448 - trading_system.profit_taking - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:56:55,448 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:55,451 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:56:55,457 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:55,457 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:55[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3271, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2419.94, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:56:59,807 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:59,843 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:56:59,859 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:56:59,860 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:59,864 - trading_system.profit_taking - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:56:59,864 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:59,866 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:56:59,870 - trading_system.position_tracking - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:56:59,871 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:56:59[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3272, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2420.0, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:57:04,182 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:04,211 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:57:04,223 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:57:04,223 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:04,227 - trading_system.profit_taking - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:57:04,227 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:04,230 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:57:04,234 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:04,234 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:04[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3273, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2419.2, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:57:08,549 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:08,582 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:57:08,596 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:57:08,596 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:08,600 - trading_system.profit_taking - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:57:08,600 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:08,603 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:57:08,608 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:08,608 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:08[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3274, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2418.92, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:57:12,959 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:12[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:12,987 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:12[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:57:12,998 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:12[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:57:12,998 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:12[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:13,001 - trading_system.profit_taking - INFO - [2m2026-10-19 11:57:13[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:57:13,002 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:13[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:13,006 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:57:13[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:57:13,017 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:13[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:13,017 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:13[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3275, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2418.73, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:57:17,336 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:17,372 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:57:17,388 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:57:17,388 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:17,393 - trading_system.profit_taking - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:57:17,393 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:17,397 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:57:17,401 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:17,402 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:17[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]
-{&#39;signals&#39;: 0, &#39;actionable&#39;: 0, &#39;open_positions&#39;: 0, &#39;open_notional&#39;: 0, &#39;max_open_notional&#39;: 75.0, &#39;trades_today&#39;: 0, &#39;skipped_no_edge&#39;: 0, &#39;skipped_vol_warmup&#39;: 0, &#39;skipped_stale&#39;: 0, &#39;skipped_too_close&#39;: 0, &#39;skipped_unquoted&#39;: 3276, &#39;skipped_low_prob&#39;: 0, &#39;skipped_session&#39;: 0, &#39;skipped_ai_veto&#39;: 0, &#39;skipped_sentinel&#39;: 0, &#39;skipped_venue_guard&#39;: 0, &#39;skipped_poly_divergence&#39;: 0, &#39;skipped_momentum&#39;: 0, &#39;skipped_correlated&#39;: 0, &#39;skipped_news_sentiment&#39;: 0, &#39;last_error&#39;: &#39;&#39;, &#39;dry&#39;: True, &#39;certain_wins&#39;: 0, &#39;certain_win_net&#39;: 0.0, &#39;took&#39;: None, &#39;blocked&#39;: &#39;&#39;, &#39;contract&#39;: None, &#39;bucket&#39;: None, &#39;seconds_left&#39;: None, &#39;target&#39;: None, &#39;spot&#39;: 2419.09, &#39;spot_vs_target&#39;: None, &#39;fair_up&#39;: None, &#39;kalshi_up&#39;: None, &#39;live_budget&#39;: 2.81, &#39;variance_mult&#39;: 1.0, &#39;truth_source&#39;: &#39;none&#39;, &#39;brti_state&#39;: &#39;no-feed&#39;, &#39;required_edge&#39;: 0.06, &#39;reason&#39;: &#39;no contract is quoted&#39;}
-2026-10-19 11:57:21,713 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1mStarting enhanced position tracking job with sell limit orders.[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:21,742 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1mPrivate key loaded successfully[0m [[34m[1mtrading_system.kalshiclient[0m]
-2026-10-19 11:57:21,755 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1mKalshi client initialized     [0m [[34m[1mtrading_system.kalshiclient[0m] [36mapi_key_length[0m=[35m36[0m
-2026-10-19 11:57:21,755 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1m* Checking for profit-taking opportunities...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:21,759 - trading_system.profit_taking - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1mNo open positions to process for profit taking[0m [[34m[1mtrading_system.profit_taking[0m]
-2026-10-19 11:57:21,759 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1m Checking for stop-loss protection...[0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:21,762 - trading_system.stop_loss_orders - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1mNo open positions to process for stop-loss orders[0m [[34m[1mtrading_system.stop_loss_orders[0m]
-2026-10-19 11:57:21,767 - trading_system.position_tracking - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1mNo open positions to track.   [0m [[34m[1mtrading_system.position_tracking[0m]
-2026-10-19 11:57:21,767 - trading_system.kalshiclient - INFO - [2m2026-10-19 11:57:21[0m [[32m[1minfo     [0m] [1mKalshi client closed          [0m [[34m[1mtrading_system.kalshiclient[0m]</pre></div>
+    <div class="pb"><pre id="logOutput">loading the real log tail&hellip;</pre></div>
   </div>
 
   <div class="panel">
@@ -1695,8 +1276,15 @@ LIVE.mode = LIVE.mode || { mode: 'dry' };
 const EQUITY = { labels: [], pnl: [] };
 Object.assign(EQUITY, LIVE.equity || {});
 const $ = id => document.getElementById(id);
-const esc = v => String(v == null ? '' : v);
+// esc() used to be a bare passthrough - String(v) - so any server string holding
+// a < or & silently broke the markup it was injected into (and a quote in a
+// title="..." attribute broke the attribute). It now escapes for HTML text and
+// attribute context. It is only ever applied to VALUES, never to markup.
+const esc = v => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 let recentTradesPage = 1;
+let _invAt = 0;   // throttle stamp for the inventory panel (30s)
 let recentTradesRequest = 0;
 
 // --- dry event feed ---
@@ -1736,6 +1324,10 @@ function rows(cells, emptyMsg, colspan) {
 function num(v) { return v == null ? '-' : v; }
 function sgn(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
 function money(v) { return '$' + Number(v || 0).toFixed(2); }
+// pct(): a win rate only means anything when there is a sample. Every place that
+// prints one goes through here, so a missing rate can never render as "null%",
+// "undefined%" or a confident "0%" - all three have shipped on this page.
+function pct(v) { return (v == null || v === '') ? '\u2014' : v + '%'; }
 
 function mktTitle(ticker) {
   return (LIVE.market_titles || {})[ticker] || ticker || '';
@@ -1749,9 +1341,20 @@ async function loadRecentTrades(page) {
     const data = await response.json().catch(() => ({}));
     if (requestId !== recentTradesRequest) return;
     if (!response.ok || data.error) {
-      note('Closed trades: ' + (data.error || ('request failed (' + response.status + ')')));
+      // HONEST FAILURE (2026-11-29): this used to return WITHOUT touching the
+      // table, so whatever was on screen stayed there - including the invented
+      // rows that shipped in the markup. A failed fetch now CLEARS the table and
+      // says why.
+      const b0 = $('recentTradesBody');
+      const why = String(data.error || ('request failed (' + response.status + ')')).replace(/[<>]/g, '');
+      if (b0) b0.innerHTML = '<tr><td colspan="10" class="empty">Closed trades unavailable: ' + why + '</td></tr>';
+      note('Closed trades: ' + why);
       return;
     }
+    // NOTE: the union split is appended by the pagination writer below. Writing it
+    // here too meant the second writer silently overwrote it, which is how the
+    // lane/scanner breakdown vanished from the panel.
+
 
     recentTradesPage = Number(data.page) || 1;
     const body = $('recentTradesBody');
@@ -1806,8 +1409,13 @@ async function loadRecentTrades(page) {
       const total = Number(data.total) || 0;
       const first = total ? ((recentTradesPage - 1) * Number(data.per_page || 25) + 1) : 0;
       const last = Math.min(recentTradesPage * Number(data.per_page || 25), total);
+      // ONE writer for this element. The union breakdown is part of the same
+      // string, because a second assignment used to overwrite it.
+      const split = (data.lanes_closed != null && data.scanner_closed != null)
+        ? ' \u00b7 union: ' + data.lanes_closed + ' lane + ' + data.scanner_closed + ' scanner'
+        : '';
       summary.textContent = 'Showing ' + first + '-' + last + ' of ' + total +
-        ' closed trades (' + String(data.book || '').toUpperCase() + ')';
+        ' closed trades (' + String(data.book || '').toUpperCase() + ')' + split;
     }
     const previous = $('recentTradesPrev');
     const next = $('recentTradesNext');
@@ -1832,12 +1440,18 @@ function paintLedger(led) {
     if (cls !== undefined) el.className = cls;
   };
   const today = led.today || {};
-  put('ledTrades', led.trades == null ? '-' : led.trades);
-  put('ledWinRate', (led.win_rate || 0) + '%');
+  // HONEST TALLIES (2026-11-29): with nothing settled, a win rate of "0%" reads as
+  // "measured zero wins" when the truth is "no sample yet", and cents/contract
+  // printed a confident "+0.00c". Both now print an em dash until there is data.
+  const dash = '\u2014';
+  const hasTrades = Number(led.trades || 0) > 0;
+  put('ledTrades', led.trades == null ? dash : led.trades);
+  put('ledWinRate', (!hasTrades || led.win_rate == null) ? dash : pct(led.win_rate));
   put('ledPnl', money(led.pnl), sgn(led.pnl));
-  put('ledCents', (Number(led.cents_per_contract || 0) >= 0 ? '+' : '') + Number(led.cents_per_contract || 0).toFixed(2) + 'c');
+  put('ledCents', !hasTrades ? dash
+    : ((Number(led.cents_per_contract || 0) >= 0 ? '+' : '') + Number(led.cents_per_contract || 0).toFixed(2) + 'c'));
   put('ledCash', money(led.cash));
-  put('ledOpen', led.open_positions == null ? '-' : led.open_positions);
+  put('ledOpen', led.open_positions == null ? dash : led.open_positions);
   put('ledToday', money(today.pnl), sgn(today.pnl));
   put('ledSeq', '#' + (led.seq || 0));
   const b = led.books || {}, lane = b.lanes || {}, scan = b.scanner || {};
@@ -1855,7 +1469,7 @@ function paintLedger(led) {
     Number(led.cents_per_contract || 0).toFixed(2) + 'c/contract \u00b7 DRY SIMULATED');
   put('acctEquity', money(led.equity));
   put('acctToday', money(today.pnl), sgn(today.pnl));
-  put('acctWin', (today.win_rate || 0) + '%');
+  put('acctWin', (Number(today.trades || 0) > 0 && today.win_rate != null) ? pct(today.win_rate) : dash);
   put('acctOpen', led.open_positions == null ? '-' : led.open_positions);
   put('acctFoot', 'cash ' + money(led.cash) + ' \u00b7 ' + (today.trades || 0) + ' trades today \u00b7 DRY SIMULATED');
   // The funding card is the same ledger, never a separate snapshot. It used to
@@ -2029,17 +1643,31 @@ function paint(s) {
   }
 
   const t = s.trades || {}, d = s.data || {};
+  // ALWAYS render the band table. The guard used to be `if (fb && t.by_fair_band)`,
+  // so when the field was missing the four invented rows baked into the HTML
+  // stayed on screen and looked like real calibration data.
   const fb = document.getElementById('fairBandsBody');
-  if (fb && t.by_fair_band) {
-    fb.innerHTML = t.by_fair_band.length
-      ? t.by_fair_band.map(function (b) {
-          return '<tr><td>' + b.band + '</td><td class="num">' + b.trades + '</td><td class="num">' + b.wins + '</td><td class="num">' + b.win_rate + '%</td><td class="num ' + sgn(b.pnl) + '">' + money(b.pnl) + '</td></tr>';
+  if (fb) {
+    const bands = (t && t.by_fair_band) || [];
+    fb.innerHTML = bands.length
+      ? bands.map(function (b) {
+          return '<tr><td>' + b.band + '</td><td class="num">' + b.trades + '</td><td class="num">' + b.wins + '</td><td class="num">' + pct(b.win_rate) + '</td><td class="num ' + sgn(b.pnl) + '">' + money(b.pnl) + '</td></tr>';
         }).join('')
       : '<tr><td colspan="5" class="empty">No closed trades yet</td></tr>';
   }
-  set('dRet', (d.dry && d.dry.win_rate ? d.dry.win_rate : 0) + '%');
-  set('tAiSpend', money(d.ai_cost_today));
-  set('tRunning', s.running_count || 0);
+  // HONEST TILES (2026-11-29): an UNKNOWN value prints an em dash, never a number.
+  // The old code printed 0 / '0%' for "we do not know", which reads as "measured
+  // zero", and the AI tile read a hardcoded 0 from the server.
+  set('dRet', (d.dry && d.dry.win_rate != null) ? pct(d.dry.win_rate) : '\u2014');
+  set('tAiSpend', d.ai_cost_since_boot == null ? '\u2014' : money(d.ai_cost_since_boot));
+  set('tAiSpendNote', d.ai_cost_since_boot == null
+    ? 'no LLM usage logged yet'
+    : 'tracked in-process since boot \u00b7 resets on restart \u00b7 full log below');
+  set('tRunning', s.running_count == null ? '\u2014' : s.running_count);
+  set('tRunningNote', 'of ' + (((s.strategy_cards || []).length) || '\u2014') + ' available');
+  // The render stamp is the honest "when did this page last paint" - it used to
+  // be a hardcoded date from October.
+  set('renderStamp', 'Rendered ' + new Date().toLocaleString());
   set('tUptime', Math.floor((s.uptime_sec || 0) / 60) + 'm');
 
   LIVE.equity = s.equity || LIVE.equity;
@@ -2070,7 +1698,7 @@ function paintStrategyPerformance(cards) {
     return '<tr>' +
       '<td><span class="tag">' + esc(c.name) + '</span></td>' +
       '<td class="num">' + c.trades + '</td>' +
-      '<td class="num">' + (c.win_rate || 0) + '%</td>' +
+      '<td class="num">' + (c.win_rate == null ? '\u2014' : pct(c.win_rate)) + '</td>' +
       '<td class="num ' + (pnl > 0 ? 'up' : (pnl < 0 ? 'down' : 'flat')) + '">' + money(pnl) + '</td>' +
       '<td class="num ' + (best > 0 ? 'up' : (best < 0 ? 'down' : 'flat')) + '">' + money(best) + '</td>' +
       '<td class="num ' + (worst > 0 ? 'up' : (worst < 0 ? 'down' : 'flat')) + '">' + money(worst) + '</td>' +
@@ -2078,19 +1706,33 @@ function paintStrategyPerformance(cards) {
   }).join('');
 }
 
+// HONEST CARDS (2026-11-29). Three real defects lived here:
+//  * the old `c.win_rate + '%'` rendered the literal string "undefined%" whenever
+//    the server omitted the field, and `c.trades` rendered "undefined";
+//  * a card absent from the payload KEPT whatever was already on screen - which
+//    used to be a fabricated number baked into the markup (78.0%, 82.5%, ...);
+//  * the deployed amount printed 0.00 for "unknown", which reads as a measurement.
+// Every field now falls back to an em dash, and every card the payload does not
+// mention is CLEARED, so a number can never outlive the data behind it.
 function paintCards(cards) {
   if (!cards) return;
   LIVE.strategy_cards = cards;
+  const dash = '\u2014';
+  const seen = {};
   cards.forEach(c => {
+    seen[c.name] = 1;
     const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-  set('c-' + c.name + '-trades', c.trades);
-  set('c-' + c.name + '-win', c.win_rate + '%');
-  set('c-' + c.name + '-open', c.open_positions);
-  set('c-' + c.name + '-dep', Number(c.deployed || 0).toFixed(2));
+  // The card TITLE is data too: it comes from the lane registry, so a lane whose
+  // label changes (or that is renamed) can never leave a stale heading behind.
+  set('lbl-' + c.name, c.label || dash);
+  set('c-' + c.name + '-trades', c.trades == null ? dash : c.trades);
+  set('c-' + c.name + '-win', c.win_rate == null ? dash : pct(c.win_rate));
+  set('c-' + c.name + '-open', c.open_positions == null ? dash : c.open_positions);
+  set('c-' + c.name + '-dep', c.deployed == null ? ('$' + dash) : money(c.deployed));
     const pnl = $('c-' + c.name + '-pnl');
     if (pnl) {
-      pnl.textContent = money(c.realized);
-      pnl.className = c.realized > 0 ? 'up' : (c.realized < 0 ? 'down' : 'flat');
+      pnl.textContent = c.realized == null ? dash : money(c.realized);
+      pnl.className = (c.realized || 0) > 0 ? 'up' : ((c.realized || 0) < 0 ? 'down' : 'flat');
     }
     const card = $('card-' + c.name);
     if (card) card.classList.toggle('hot', !!c.running);
@@ -2111,12 +1753,32 @@ function paintCards(cards) {
     }
     const hb = $('hb-' + c.name);
     if (hb) {
-      hb.textContent = c.running && c.heartbeat_age_sec != null
+      hb.textContent = (c.running && c.heartbeat_age_sec != null)
         ? ('proof: cycle ' + c.heartbeat_age_sec + 's ago')
-        : (c.stuck ? ('stuck: last cycle ' + c.heartbeat_age_sec + 's ago') : '');
+        : (c.stuck && c.heartbeat_age_sec != null
+          ? ('stuck: last cycle ' + c.heartbeat_age_sec + 's ago')
+          : ('proof: ' + dash));
     }
     const btn = $('btn-' + c.name);
     if (btn) btn.textContent = c.running ? 'Stop' : 'Start';
+  });
+  // Clear every card the payload did NOT mention. Names are read from the DOM so
+  // this list can never drift away from the markup.
+  const known = [];
+  document.querySelectorAll('[id^="c-"][id$="-trades"]').forEach(el => known.push(el.id.slice(2, -7)));
+  known.forEach(n => {
+    if (seen[n]) return;
+    ['trades', 'win', 'open'].forEach(f => { const el = $('c-' + n + '-' + f); if (el) el.textContent = dash; });
+    const dep = $('c-' + n + '-dep');
+    if (dep) dep.textContent = '$' + dash;
+    const pnl = $('c-' + n + '-pnl');
+    if (pnl) { pnl.textContent = dash; pnl.className = 'flat'; }
+    const pill = $('pill-' + n);
+    if (pill) { pill.className = 'pill'; pill.textContent = dash; }
+    const hb = $('hb-' + n);
+    if (hb) hb.textContent = 'proof: ' + dash;
+    const card = $('card-' + n);
+    if (card) card.classList.remove('hot');
   });
   drawSparks(cards);
 }
@@ -2203,6 +1865,10 @@ async function refreshLlmUsage() {
 let subReq = 0;
 
 function subSet(id, v) { const el = $(id); if (el) el.textContent = v; }
+// NOTE: subSet() writes with textContent, so callers must pass RAW strings - never
+// esc()-ed ones. esc() is for the innerHTML builders only. Passing an escaped
+// string here renders the entities literally (the lottery line showed "&gt;"
+// instead of "->" until 2026-11-29).
 function subPill(id, on, onText, offText) {
   const el = $(id);
   if (!el) return;
@@ -2263,7 +1929,9 @@ function paintSubsystems(d) {
   subPill('pill-sub-lottery', lotOn, 'armed', 'off');
   const lotBtn = $('btn-sub-lottery'); if (lotBtn) lotBtn.textContent = lotOn ? 'Stop' : 'Start';
   subSet('sub-lot-proof', 'proof: scan ' + subAgo(lot.last_scan_at));
-  subSet('sub-lot-skip', lot.last_skip ? esc(String(lot.last_skip).slice(0, 70)) : '');
+  // subSet() writes via textContent, so these strings must NOT be pre-escaped:
+  // esc() would turn the server's plain " -> " into a literal "&gt;" on screen.
+  subSet('sub-lot-skip', lot.last_skip ? String(lot.last_skip).slice(0, 70) : '');
   const lbody = $('sub-lot-body');
   if (lbody) {
     const e = lot.last_entry;
@@ -2286,7 +1954,7 @@ function paintSubsystems(d) {
   const arbOn = arb.enabled !== false;
   subPill('pill-sub-arb', arbOn, 'logging', 'off');
   const arbBtn = $('btn-sub-arb'); if (arbBtn) arbBtn.textContent = arbOn ? 'Stop' : 'Start';
-  subSet('sub-arb-proof', 'proof: scan ' + subAgo(arb.last_scan_at) + (asc.error ? ' \u00b7 ERROR: ' + esc(String(asc.error).slice(0, 50)) : ''));
+  subSet('sub-arb-proof', 'proof: scan ' + subAgo(arb.last_scan_at) + (asc.error ? ' \u00b7 ERROR: ' + String(asc.error).slice(0, 50) : ''));
   subSet('sub-arb-note', 'unpairable touch rows: ' + num(asc.pm_touch_style_unpairable));
   const abody = $('sub-arb-body');
   if (abody) {
@@ -2479,7 +2147,9 @@ function flashBanner(text, isLive) {
   bannerTimer = setTimeout(() => { el.remove(); }, 6000);
 }
 
-function money(v) { return '$' + Number(v || 0).toFixed(2); }
+// (money() is defined once, up with num()/sgn()/pct(). A second IDENTICAL copy
+// used to sit here; duplicate declarations silently shadow each other, so it is
+// gone.)
 
 // One function owns every mode indicator: frame colour, body attribute, flag
 // text, button state, title and favicon. They cannot drift apart.
@@ -2560,10 +2230,25 @@ async function saveConfig() {
   const d = await r.json().catch(() => ({}));
   $('configStatus').textContent = d.ok ? 'saved ' + (d.updated || []).length + ' field(s)' : 'error';
 }
+// HONEST LOG TAIL (2026-11-29): this panel shipped ~100 lines of PASTED log
+// output from a different system in the markup, and because safeRun swallowed the
+// rejection a failed fetch left those lines on screen. It now always writes
+// something true, and never fabricated text.
 async function loadLogs() {
-  const n = $('logLines').value || 100;
-  const r = await fetch('/api/logs?lines=' + encodeURIComponent(n)).then(r => r.json());
-  $('logOutput').textContent = (r.lines || []).join('\n') || 'No log files yet.';
+  const el = $('logOutput');
+  if (!el) return;
+  const n = ($('logLines') && $('logLines').value) || 100;
+  try {
+    const r = await fetch('/api/logs?lines=' + encodeURIComponent(n)).then(x => x.json());
+    if (!r || r.error) throw new Error((r && r.error) || 'bad response');
+    const lines = r.lines || [];
+    el.textContent = lines.length
+      ? lines.join('\n')
+      : 'No log lines yet - the server writes its tail as it works.';
+  } catch (e) {
+    el.textContent = 'Log tail unavailable: ' + String(e.message || e) +
+      '\n(This panel is never filled with fabricated lines.)';
+  }
 }
 
 // --- equity chart, drawn from server-rendered data ---
@@ -2682,6 +2367,21 @@ function paintMarket(md) {
   set15('k15Up', contract && contract.up_ask != null ? Math.round(contract.up_ask * 100) + 'c' : '--');
   set15('k15Down', contract && contract.down_ask != null ? Math.round(contract.down_ask * 100) + 'c' : '--');
   set15('k15Target', contract && contract.target != null ? '$' + Number(contract.target).toLocaleString() : '--');
+  // "Spot vs target right now" - this value was HARDCODED in the markup (+72.31).
+  // It is spot minus the contract's strike, so it only means anything when both
+  // numbers exist; otherwise it prints an em dash.
+  const sv = $('spotVsTarget');
+  if (sv) {
+    const sp = Number(spot.price);
+    const tg = (contract && contract.target != null) ? Number(contract.target) : null;
+    sv.textContent = (Number.isFinite(sp) && tg != null && Number.isFinite(tg))
+      ? ((sp - tg >= 0 ? '+' : '') + (sp - tg).toFixed(2))
+      : '\u2014';
+  }
+  // The feeds header used to claim "synced 2026-10-19 11:56:37" forever. This
+  // stamps the moment the feed data actually arrived.
+  const fs2 = $('feedsSynced');
+  if (fs2) fs2.textContent = new Date().toLocaleTimeString();
   // Countdown runs locally between polls so it ticks smoothly instead of
   // jumping every five seconds.
   if (contract && contract.close_time) {
@@ -2743,9 +2443,12 @@ function paintAccount(a) {
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set('acctLabel', a.label);
   set('acctEquity', money(a.equity));
-  set('acctWin', (a.today ? a.today.win_rate : 0) + '%');
+  set('acctWin', pct(a.today ? a.today.win_rate : null));
   set('acctOpen', a.open_positions);
-  set('acctFoot', 'cash ' + money(a.cash) + ' - ' + (a.today ? a.today.trades : 0) + ' trades today');
+  // SAME string as paintLedger's writer: two painters own this one element (the 5s
+  // /api/accounts poll and the SSE ledger), and they used to disagree on
+  // punctuation, so the footer visibly flipped between two texts.
+  set('acctFoot', 'cash ' + money(a.cash) + ' \u00b7 ' + (a.today ? a.today.trades : 0) + ' trades today \u00b7 DRY SIMULATED');
   const pnl = $('acctToday');
   const v = a.today ? a.today.pnl : 0;
   if (pnl) {
@@ -2765,6 +2468,72 @@ function paintAccount(a) {
   }]);
 }
 
+// --- REAL inventory + readiness (2026-11-29) --------------------------------
+// Every line on those two panels comes from /api/inventory. Nothing is assumed:
+// an unknown value prints an em dash, and a table that does not exist is simply
+// not listed. The old panel was static text naming six tables that do not exist
+// in this database plus a hand-typed row count for each.
+function paintInventory(inv) {
+  const dash = '\u2014';
+  const ready = $('readyBody');
+  if (ready && inv && inv.ready) {
+    const r = inv.ready, db = inv.db || {}, st = inv.state || {};
+    const pill = (ok, yes, no) => '<span class="pill ' + (ok ? 'ok' : 'no') + '">' + (ok ? yes : no) + '</span>';
+    const faint = v => '<span class="mono" style="color:var(--faint)">' + esc(v) + '</span>';
+    const sizeOf = (bytes, mtime) => (bytes == null ? dash
+      : (Math.round(bytes / 1024) + ' KB \u00b7 ' + String(mtime || '').slice(0, 19)));
+    const rows = [
+      ['Kalshi API key', pill(!!r.kalshi_key, 'present', 'MISSING')],
+      ['LLM provider key', pill(!!r.llm_configured, 'present', 'MISSING')],
+      ['Database file', pill(!!r.db_present, 'present', 'MISSING')],
+      ['State file', pill(!!r.state_present, 'present', 'MISSING')],
+      ['Kalshi host', faint(r.kalshi_host || dash)],
+      ['LLM host', faint(r.llm_host || dash)],
+      ['Database path', faint(db.file || dash)],
+      ['Database size', sizeOf(db.bytes, db.mtime)],
+      ['Last Kalshi quote', r.kalshi_sync_at ? String(r.kalshi_sync_at).slice(0, 19).replace('T', ' ') + 'Z' : dash],
+      ['State backup', st.backup_file ? sizeOf(st.backup_bytes, st.backup_mtime) : 'none on disk'],
+    ];
+    ready.innerHTML = rows.map(x => '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>').join('');
+  }
+  const body = $('invBody');
+  if (body) {
+    const tables = (inv && inv.tables) || [];
+    body.innerHTML = tables.length
+      ? tables.map(t => '<dt class="mono">' + esc(t.name) + '</dt><dd>' +
+          (t.rows == null ? dash : Number(t.rows).toLocaleString()) + '</dd>').join('')
+      : '<dt>tables</dt><dd>' + esc((inv && inv.tables_error) || 'no tables reported') + '</dd>';
+  }
+  const note = $('invNote');
+  if (note) {
+    const l = (inv && inv.llm) || null;
+    note.textContent = l
+      ? ('this process: ' + Number(l.calls || 0) + ' LLM calls \u00b7 ' +
+         Number(l.tokens || 0).toLocaleString() + ' tokens \u00b7 $' + Number(l.cost || 0).toFixed(4))
+      : 'real row counts, read live from sqlite';
+  }
+}
+
+async function refreshInventory() {
+  if (document.hidden) return; // polite: no background polling in a hidden tab
+  const now = Date.now();
+  if (now - _invAt < 30000) return; // these are slow-moving facts
+  _invAt = now;
+  const dash = '\u2014';
+  try {
+    const r = await fetch('/api/inventory');
+    const inv = await r.json();
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    paintInventory(inv);
+  } catch (e) {
+    const why = String(e.message || e).replace(/[<>]/g, '');
+    const body = $('invBody');
+    if (body) body.innerHTML = '<dt>unavailable</dt><dd>' + esc(why) + '</dd>';
+    const ready = $('readyBody');
+    if (ready) ready.innerHTML = '<dt>unavailable</dt><dd>' + dash + ' \u00b7 ' + esc(why) + '</dd>';
+  }
+}
+
 async function refreshFeeds() {
   try {
     paintMarket(await fetch('/api/marketdata').then(r => r.json()));
@@ -2773,6 +2542,9 @@ async function refreshFeeds() {
     const d = await fetch('/api/accounts').then(r => r.json());
     if (d.accounts) paintAccount(d.accounts[d.current]);
   } catch (_) { /* ignore */ }
+  // Inventory/the readiness panel are slow-moving facts (sqlite counts, file
+  // sizes), so they refresh on their own 30s cadence inside the call.
+  refreshInventory();
 }
 
 // --- strategy cards ---
@@ -2871,7 +2643,7 @@ async function openStrategy(name, keepScroll) {
   html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin-bottom:14px">'
     + stat('trades', s.trades)
     + stat('realized', money(s.realized), s.realized > 0 ? 'up' : (s.realized < 0 ? 'down' : 'flat'))
-    + stat('win rate', s.win_rate + '%')
+    + stat('win rate', pct(s.win_rate))
     + stat('best', money(s.best), 'up')
     + stat('worst', money(s.worst), 'down')
     + stat('open', s.open_positions)
@@ -2984,7 +2756,7 @@ async function showAnalysis(name) {
   const pnlCls = a.total_pnl > 0 ? 'up' : (a.total_pnl < 0 ? 'down' : 'flat');
   let html = '<div class="cstats" style="grid-template-columns:repeat(auto-fit,minmax(92px,1fr))">'
     + _anStat('closed trades', a.trades)
-    + _anStat('win rate', a.win_rate + '%')
+    + _anStat('win rate', pct(a.win_rate))
     + _anStat('total P&L', money(a.total_pnl), pnlCls)
     + _anStat('avg P&L', money(a.avg_pnl), a.avg_pnl > 0 ? 'up' : (a.avg_pnl < 0 ? 'down' : 'flat'))
     + _anStat('best', money(a.best), 'up')
@@ -2998,7 +2770,7 @@ async function showAnalysis(name) {
     + _anTable(['Strategy', 'Trades', 'Win rate', 'P&L'],
       (a.by_strategy || []).map(r => [
         { v: r.strategy }, { v: r.trades, num: true },
-        { v: r.win_rate + '%', num: true },
+        { v: pct(r.win_rate), num: true },
         { v: money(r.pnl), num: true, raw: '<span class="' + (r.pnl > 0 ? 'up' : (r.pnl < 0 ? 'down' : 'flat')) + '">' + money(r.pnl) + '</span>' },
       ]));
 
@@ -3007,14 +2779,14 @@ async function showAnalysis(name) {
     + _anTable(['Side', 'Trades', 'Win rate', 'P&L'],
       (a.by_side || []).map(r => [
         { v: r.side }, { v: r.trades, num: true },
-        { v: r.win_rate + '%', num: true },
+        { v: pct(r.win_rate), num: true },
         { v: money(r.pnl), num: true },
       ])) + '</div>'
     + '<div><h3 style="font-size:12px;margin:0 0 6px">By entry price</h3>'
     + _anTable(['Band', 'Trades', 'Win rate', 'P&L'],
       (a.by_price_band || []).map(r => [
         { v: r.band }, { v: r.trades, num: true },
-        { v: r.win_rate + '%', num: true },
+        { v: pct(r.win_rate), num: true },
         { v: money(r.pnl), num: true },
       ])) + '</div></div>';
 
@@ -3023,7 +2795,7 @@ async function showAnalysis(name) {
       + _anTable(['Hour', 'Trades', 'Win rate', 'P&L'],
         a.by_hour.map(r => [
           { v: r.hour }, { v: r.trades, num: true },
-          { v: r.win_rate + '%', num: true },
+          { v: pct(r.win_rate), num: true },
           { v: money(r.pnl), num: true },
         ]));
   }
@@ -3189,8 +2961,9 @@ function renderMonitoringPanels(d) {
     html += '<table><thead><tr><th>Regime</th><th class="num">Trades</th><th class="num">Win Rate</th><th class="num">P&L</th></tr></thead><tbody>';
     for (const r of d.by_regime) {
       const pnlCls = r.pnl > 0 ? 'up' : (r.pnl < 0 ? 'down' : 'flat');
-      html += '<tr><td>' + esc(r.regime) + '</td><td class="num">' + r.trades + '</td><td class="num">' + r.win_rate + '%</td><td class="num ' + pnlCls + '">' + money(r.pnl) + '</td></tr>';
+      html += '<tr><td>' + esc(r.regime) + '</td><td class="num">' + r.trades + '</td><td class="num">' + pct(r.win_rate) + '</td><td class="num ' + pnlCls + '">' + money(r.pnl) + '</td></tr>';
     }
+    if (!d.by_regime.length) html += '<tr><td colspan="4" class="empty">No closed trades yet - nothing to break down.</td></tr>';
     html += '</tbody></table></div>';
   }
 
@@ -3201,8 +2974,9 @@ function renderMonitoringPanels(d) {
     html += '<table><thead><tr><th>Signal</th><th class="num">Trades</th><th class="num">Win Rate</th><th class="num">P&L</th></tr></thead><tbody>';
     for (const r of d.by_signal) {
       const pnlCls = r.pnl > 0 ? 'up' : (r.pnl < 0 ? 'down' : 'flat');
-      html += '<tr><td>' + esc(r.signal) + '</td><td class="num">' + r.trades + '</td><td class="num">' + r.win_rate + '%</td><td class="num ' + pnlCls + '">' + money(r.pnl) + '</td></tr>';
+      html += '<tr><td>' + esc(r.signal) + '</td><td class="num">' + r.trades + '</td><td class="num">' + pct(r.win_rate) + '</td><td class="num ' + pnlCls + '">' + money(r.pnl) + '</td></tr>';
     }
+    if (!d.by_signal.length) html += '<tr><td colspan="4" class="empty">No closed trades yet - nothing to attribute.</td></tr>';
     html += '</tbody></table></div>';
   }
 
@@ -3252,16 +3026,20 @@ function renderMonitoringPanels(d) {
 
       // Regime Win Rate
       if (d.regime_win_rate && $('regimeWinRateBody')) {
-        $('regimeWinRateBody').innerHTML = d.regime_win_rate.map(r =>
-          '<tr><td>' + esc(r.regime) + '</td><td class="num">' + r.trades + '</td><td class="num">' + r.wins + '</td><td class="num">' + r.win_rate + '%</td><td class="num">' + r.avg_edge.toFixed(4) + '</td></tr>'
-        ).join('');
+        $('regimeWinRateBody').innerHTML = d.regime_win_rate.length
+          ? d.regime_win_rate.map(r =>
+            '<tr><td>' + esc(r.regime) + '</td><td class="num">' + num(r.trades) + '</td><td class="num">' + num(r.wins) + '</td><td class="num">' + pct(r.win_rate) + '</td><td class="num">' + (r.avg_edge == null ? '\u2014' : Number(r.avg_edge).toFixed(4)) + '</td></tr>'
+          ).join('')
+          : '<tr><td colspan="5" class="empty">No closed trades yet.</td></tr>';
       }
 
       // Signal Attribution
       if (d.signal_attribution && $('signalAttrBody')) {
-        $('signalAttrBody').innerHTML = d.signal_attribution.map(r =>
-          '<tr><td>' + esc(r.signal) + '</td><td class="num">' + r.trades + '</td><td class="num">' + r.wins + '</td><td class="num">' + r.win_rate + '%</td><td class="num">' + r.weight.toFixed(2) + '</td></tr>'
-        ).join('');
+        $('signalAttrBody').innerHTML = d.signal_attribution.length
+          ? d.signal_attribution.map(r =>
+            '<tr><td>' + esc(r.signal) + '</td><td class="num">' + num(r.trades) + '</td><td class="num">' + num(r.wins) + '</td><td class="num">' + pct(r.win_rate) + '</td><td class="num">' + (r.weight == null ? '\u2014' : Number(r.weight).toFixed(2)) + '</td></tr>'
+          ).join('')
+          : '<tr><td colspan="5" class="empty">No closed trades yet.</td></tr>';
       }
 
       // Kelly Efficiency

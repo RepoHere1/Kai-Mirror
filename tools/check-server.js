@@ -27,7 +27,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('server ledger is present', !!(st0.ledger && typeof st0.ledger.trades === 'number'), 'ledger trades=' + (st0.ledger && st0.ledger.trades) + ' seq=' + (st0.ledger && st0.ledger.seq));
 
   console.log('\n=== 2. provenance (where the numbers come from) ===');
-  const pv = (await j('/api/provenance')).d.provenance;
+  // BOOT WINDOW (2026-11-29): right after a restart the provenance block is
+  // legitimately empty - it reports the last REAL market read, and the outbound
+  // pacer deliberately rations the cold start. Wait for the first read instead of
+  // failing on a race, and report how long it took.
+  let pv = (await j('/api/provenance')).d.provenance;
+  const pvT0 = Date.now();
+  while (pv && pv.kalshi && !pv.kalshi.host && Date.now() - pvT0 < 30000) {
+    await sleep(1000);
+    pv = (await j('/api/provenance')).d.provenance;
+  }
+  if (pv.kalshi.host) console.log('first real market read after ' + Math.round((Date.now() - pvT0) / 1000) + 's');
   console.log('kalshi:', pv.kalshi.source, pv.kalshi.host, 'series', pv.kalshi.series, pv.kalshi.latency_ms + 'ms', 'at', pv.kalshi.fetched_at);
   console.log('spot  :', pv.spot.product, '$' + pv.spot.price, pv.spot.source, 'at', pv.spot.at);
   console.log('llm   :', pv.llm.provider, pv.llm.model);
@@ -37,7 +47,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('using the expected dry API key id', /^dc817127/.test(pv.kalshi.key_id || ''), pv.kalshi.key_id);
 
   console.log('\n=== 3. marketdata (real KXBTC15M quote + real spot) ===');
-  const md = (await j('/api/marketdata')).d;
+  // Same boot-window allowance as the provenance check: a 15-minute board can
+  // briefly have no coherent lead quote right after a restart or a contract roll,
+  // and the outbound pacer deliberately rations the cold start.
+  let md = (await j('/api/marketdata')).d;
+  const mdT0 = Date.now();
+  while ((!md.kalshi || !md.kalshi.market) && Date.now() - mdT0 < 30000) {
+    await sleep(2000);
+    md = (await j('/api/marketdata')).d;
+  }
+  if (md.kalshi && md.kalshi.market) console.log('first real lead quote after ' + Math.round((Date.now() - mdT0) / 1000) + 's');
   const m = md.kalshi.market || {};
   console.log('spot   :', '$' + md.spot.price, 'age', md.spot.age_sec && md.spot.age_sec.toFixed(1) + 's', 'points', md.spot.points.length);
   console.log('market :', m.ticker, '| strike $' + m.target, '| up_ask', m.up_ask, '| down_ask', m.down_ask, '| closes', m.close_time);
@@ -95,7 +114,103 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const page = await fetch(BASE + '/');
   const html = await page.text();
   check('page served with chart + ledger panel', page.status === 200 && html.indexOf('id="pnlChart"') !== -1 && html.indexOf('id="ledgerPanel"') !== -1, html.length + ' bytes');
-  check('page contains no embedded fake data', html.indexOf('local mirror has no handler') === -1, 'no mock payloads');
+  // STRICT TRUTH AUDIT on the served markup (2026-11-29). The check used to be a
+  // single string test, which is how this page shipped with hardcoded win rates
+  // (78.0%), a fabricated calibration table, ~30 invented closed trades, a fake
+  // equity of $480.76, a frozen October timestamp, and a "Data inventory" panel
+  // naming six tables that do not exist. It now FAILS if the markup carries a
+  // value in any stat position: the HTML may ship placeholders ONLY, and the
+  // client paints every real number.
+  // Comments and scripts are stripped: they are not rendered, so they can never
+  // lie to the operator (the fix notes in the markup deliberately quote the old
+  // fake values).
+  const markup = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  const statPatterns = [
+    /<b id="c-[a-z_0-9]+-(trades|win|open)"[^>]*>[^<]*\d[^<]*<\/b>/,
+    /<b id="c-[a-z_0-9]+-pnl"[^>]*>[^<]*[-+$]?[\d]/,
+    /id="hb-[a-z_0-9]+"[^>]*>[^<]*\d[^<]*</,
+    /<dd id="acct(Equity|Win|Today|Open)"[^>]*>[^<]*\d[^<]*</,
+    /id="acctFoot"[^>]*>[^<]*\$[\d]/,
+    /id="renderStamp"[^>]*>[^<]*\d{4}-\d{2}-\d{2}/,
+    /id="spotVsTarget"[^>]*>[^<]*[-+]?[\d.]+</,
+    /id="tAiSpend"[^>]*>[^<]*\$[\d]/,
+    /id="tRunning"[^>]*>\s*\d+\s*</,
+    /id="tUptime"[^>]*>[^<]*\d/,
+    /id="dryBalance"[^>]*>[^<]*\$[\d]/,
+    /id="k15Ticker"[^>]*>[^<]*\d{2}[A-Z]{3}\d/,
+    /id="(invBody|readyBody)"[^>]*>[^<]*\d/,
+    /\/data\/trading_system\.db/,
+    /keeps 12\)/,
+    /2026-10-19/,
+  ];
+  const hit = statPatterns.filter(re => re.test(markup)).map(re => String(re).slice(0, 44));
+  check('no fabricated value in any stat position', hit.length === 0,
+    hit.length ? ('found: ' + hit.join(' | ')) : 'markup ships placeholders only');
+
+  // No pasted output from another system. The Log tail panel carried ~31KB of
+  // Python log lines from a different project, and kept them on screen whenever
+  // its fetch failed.
+  const foreign = ['trading_system.position_tracking', 'trading_system.kalshiclient', 'max_open_notional',
+    'skipped_vol_warmup', 'brti_state', 'local mirror has no handler'];
+  const leftover = foreign.filter(f => markup.includes(f));
+  check('no pasted output from another system in the markup', leftover.length === 0,
+    leftover.length ? ('found: ' + leftover.join(', ')) : 'markup is this project only');
+
+  const rtb = markup.match(/<tbody id="recentTradesBody">([\s\S]*?)<\/tbody>/);
+  check('recent-trades table ships no rows (client renders them)',
+    !!rtb && (rtb[1].match(/<tr>/g) || []).length === 1,
+    rtb ? (rtb[1].match(/<tr>/g) || []).length + ' row(s) in markup' : 'tbody missing');
+  const fbb = markup.match(/<tbody id="fairBandsBody">([\s\S]*?)<\/tbody>/);
+  check('fair-band table ships no rows (client renders them)',
+    !!fbb && (fbb[1].match(/<tr>/g) || []).length === 1,
+    fbb ? (fbb[1].match(/<tr>/g) || []).length + ' row(s) in markup' : 'tbody missing');
+
+  // Every stat element the client paints must exist EXACTLY ONCE, so a paint can
+  // never silently stop updating a tile.
+  const statIds = ['ledTrades', 'ledWinRate', 'ledPnl', 'ledCash', 'acctEquity', 'acctWin', 'acctFoot',
+    'tAiSpend', 'tRunning', 'renderStamp', 'invBody', 'readyBody', 'posCount', 'recentTradesSummary',
+    'spotVsTarget', 'feedsSynced', 'dryBalance', 'dryPortfolio', 'dryOpenPos', 'dryRealized', 'dryExposure'];
+  const idProblems = [];
+  for (const id of statIds) {
+    const n = (markup.match(new RegExp('id="' + id + '"', 'g')) || []).length;
+    if (n !== 1) idProblems.push(id + ' x' + n);
+  }
+  check('every painted stat element exists exactly once', idProblems.length === 0,
+    idProblems.length ? ('bad: ' + idProblems.join(', ')) : statIds.length + ' ids ok');
+
+  // The paint helpers (pct/money/num/sgn/esc) are GLOBAL functions on this page. A
+  // call like `obj.pct(...)` throws at runtime and aborts the ENTIRE paint pass -
+  // that is exactly how the strategy cards silently stopped updating while this
+  // fix was being written (`d.pct(dry.win_rate)`), so it is a hard failure here.
+  const inlineJs = (html.match(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/g) || []).join('\n');
+  const badCalls = [...inlineJs.matchAll(/\b[\w$]+\.(pct|money|sgn|esc|num)\s*\(/g)].map(m => m[0]);
+  check('no global paint helper is called as a method', badCalls.length === 0,
+    badCalls.length ? ('found: ' + badCalls.slice(0, 4).join(', ')) : 'helpers only called bare');
+  const neededHelpers = ['pct', 'money', 'num', 'sgn', 'esc'];
+  const undefHelpers = neededHelpers.filter(h => !(new RegExp('(?:function\\s+' + h + '\\s*\\()|(?:\\b(?:const|let|var)\\s+' + h + '\\s*=)').test(inlineJs)));
+  check('every paint helper is defined', undefHelpers.length === 0,
+    undefHelpers.length ? ('missing: ' + undefHelpers.join(',')) : neededHelpers.join(', ') + ' defined');
+
+  // esc() belongs in innerHTML builders only. subSet()/set15() write with
+  // textContent, so an escaped value there renders the entities literally - the
+  // Lottery line showed "scan pass: 2 candidates -&gt;; none" and the same class of
+  // mistake is easy to reintroduce.
+  const escapedIntoText = [...(inlineJs.replace(/(^|[^:])\/\/[^\n]*/g, '$1')).matchAll(/(?:subSet|set15)\s*\([^;]*?esc\s*\(/g)].map(m => m[0].slice(0, 60));
+  check('esc() is not used with a textContent setter', escapedIntoText.length === 0,
+    escapedIntoText.length ? ('found: ' + escapedIntoText.join(' | ')) : 'esc() only in innerHTML builders');
+
+  // Every endpoint the page calls must exist.
+  const pageApis = ['/api/inventory', '/api/llm/usage', '/api/trades/rtf', '/api/analysis',
+    '/api/live?book=dry', '/api/marketdata', '/api/accounts', '/api/recent-trades?book=dry&page=1&per_page=5',
+    '/api/certainty-scan', '/api/lottery', '/api/arb', '/api/whales', '/api/config', '/api/scanner-book'];
+  const badApis = [];
+  for (const u of pageApis) {
+    const r = await fetch(BASE + u);
+    if (!r.ok) badApis.push(u + ' -> ' + r.status);
+    else await r.text();
+  }
+  check('every endpoint the dashboard calls answers 200', badApis.length === 0,
+    badApis.length ? badApis.join(', ') : pageApis.length + ' endpoints ok');
 
   console.log('\n================ ' + pass + ' passed, ' + fail + ' failed ================');
   if (fail) console.log('failures: ' + failures.join(', '));

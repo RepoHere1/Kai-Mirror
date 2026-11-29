@@ -6,6 +6,89 @@ complete memory. Read both top to bottom before touching anything.**
 
 ---
 
+## SESSION ADDENDUM 2026-11-29 ~07:40Z — DASHBOARD TRUTH AUDIT (`dry-home.html`, `server.js`, `tools/check-server.js`)
+
+Operator: *"the html cards charts and stats win percent etc are still lies, audit the
+SHIT out of html everything and make it tell the truth from the first line of code
+to the last."* The page was serving **fabricated data baked into the markup**, and the
+server computed several statistics with the wrong meaning. What was found and fixed:
+
+**Data invented in the HTML (now impossible - the markup ships placeholders only):**
+- 9 strategy cards shipped hardcoded win rates (`78.0%`, `74.4%`, `58.0%`, `66.5%`,
+  `82.5%`, `63.4%`) plus invented trade counts and P&L. The real lanes had **0**
+  closed trades at the time.
+- A "Calibration - outcomes by entry fair" table with four invented band rows
+  (984 trades / 64.1% / $166.07 ...).
+- ~30 invented recent-trade rows (Oct-16 KXETH15M / KXXRP15M tickets).
+- A hardcoded equity `$480.76`, "Spot vs target right now: +72.31", "AI spend today
+  `$0.00`", "Strategies dry 9 / of 9 available", "up 244m", a frozen
+  `Rendered 2026-10-19 11:57:21` stamp and `synced 2026-10-19 11:56:37`.
+- A "Data inventory" panel listing **six tables that DO NOT EXIST in this database**
+  (`markets`, `trade_logs`, `market_analyses`, `daily_cost_tracking`, `llm_queries`,
+  `analysis_reports` inside `/data/trading_system.db` - a different project), with
+  hand-typed row counts, plus a "12 (every 6h, keeps 12)" claim for a backup routine
+  that was never written. The real DB is `trading.db` here, with 9 tables.
+- **31,863 bytes of pasted PYTHON log output from another system** inside the Log tail
+  panel (`trading_system.position_tracking - INFO`, ANSI escapes, `spot: 2419.98`),
+  which stayed on screen whenever its fetch failed.
+- A duplicated `</div>` in the readiness block (over-closed the layout).
+- The page copy claimed "server-rendered snapshot ... already correct before any fetch
+  runs"; it is a STATIC file, so those values were never rendered - they were typed in.
+
+**Statistics the server computed wrongly:**
+- `win_rate` was `0` with no closed trades, so a card read "0%" instead of "no
+  sample". Now `null` (the client prints an em dash) - in `cards()`, `ledgerStats()`
+  (incl. `today`), `tradesStats()` and `dryAccountPayload()`.
+- `/api/recent-trades` served `state.dry.closed` - the LANES book only - while the
+  ledger above it counts the UNION: the table said "no closed trades yet" while the
+  ledger said 47. It now serves `ledgerClosed()` and returns `lanes_closed` /
+  `scanner_closed` so the panel can show the split.
+- `/api/calibration`'s `rank()` returned a win rate as a FRACTION (0.783) where every
+  other endpoint returns a percentage - a 100x lie for any client appending '%'.
+- `POST /api/ai/analyze {query_type:'monitoring'}` HARDCODED `win_rate: 0, pnl: 0` per
+  regime row, so "Regime Win Rate" showed fabricated zeros. It now carries the real
+  tallies from `byKey`, and `by_exit_reason` gained wins/win_rate/pnl.
+- `data.ai_cost_today` was a LITERAL `0` server-side, so the tile showed `$0.00`
+  forever. Now `ai_cost_since_boot` from `kilo.usage()` (in-process store; the tile
+  note says it resets on restart).
+- The certainty registry label asserted `90%+ win rate` while the measured rate was
+  75% - the claim is gone (`CERTAINTY (near-expiry)`).
+
+**Dead endpoints the page called (all now real):** `/api/analysis` (404 behind the
+"ANALYSIS OF" button) -> `analysisPayload(null)`; `/api/trades/rtf` (404 behind the
+advertised "Download RTF" link) -> a real RTF export of the union ledger; and a new
+`/api/inventory` returning REAL sqlite table names + counts, real DB/state file sizes,
+real LLM totals, real readiness flags and real host names. Both the readiness and
+inventory panels render from it.
+
+**Client truth fixes:** `esc()` was a passthrough and now escapes properly (a server
+string can no longer break the markup it is injected into); a new `pct()` helper makes
+"no sample" render as an em dash everywhere; a failed `loadRecentTrades()` CLEARS the
+table instead of leaving stale rows; the band table always renders (an absent field
+used to leave the invented rows on screen); cards absent from the payload are CLEARED;
+card TITLES are painted from the lane registry (the markup said "BTC 1-Hour Up/Down"
+while the registry says "BTC Daily Ladder"); one writer per element
+(`recentTradesSummary`, `acctFoot`).
+
+**Regression guard:** `tools/check-server.js` grew real audits - no fabricated value in
+any stat position, no pasted foreign output, the row-bearing tables must ship no rows,
+every painted element must exist exactly once, no global paint helper called as a
+method (that bug silently aborted a whole paint pass during this work), `esc()` never
+used with a textContent setter, and **every endpoint the page calls must answer 200**.
+It also tolerates the cold-start window on the provenance and marketdata checks (the
+pacer rations the boot). **37 passed, 0 failed**; `node --test` **23/23**.
+
+**Verified in a real browser** (headless Chrome over CDP, painted DOM vs the live API):
+cards match `/api/live` exactly with `-` for no-sample rates, calibration bands show
+`-` for empty bands, all 9 titles equal the registry labels, the trades note reads
+`... of 50 closed trades (DRY) - union: 0 lane + 50 scanner` and agrees with the
+ledger, the header stamp ticks, and there are **zero** occurrences of `undefined`,
+`NaN`, `null`, `&gt;`, `2026-10-19`, `/data/`, `trading_system` or `every 6h` anywhere
+in the painted text.
+
+---
+
+
 ## SESSION ADDENDUM 2026-11-28 ~05:30Z — THE 429 BREAKER, PERMANENTLY FIXED (`kalshi.js`)
 
 Operator: *"do whatever you have to forever fix this problem chase the 429 breaker."*

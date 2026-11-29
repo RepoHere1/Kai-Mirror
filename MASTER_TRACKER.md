@@ -3,6 +3,20 @@
 **Last Updated:** 2026-10-29
 **Purpose:** Single source of truth for what's built, what's working, and what's next. Use this to resume after any context loss.
 
+> **DASHBOARD TRUTH AUDIT (2026-11-29):** `dry-home.html` no longer carries ANY data.
+> It shipped hardcoded win rates, a fabricated calibration table, ~30 invented
+> trades, a fake `$480.76` equity, a frozen October date, a data-inventory panel
+> naming six tables that do not exist in this DB, and **31KB of pasted Python log
+> output from another project**. All removed; every number is painted from the API,
+> and an unknown value renders as an em dash. Server-side: `win_rate` is `null` (not
+> `0`) with no sample, `/api/recent-trades` now serves the UNION ledger (it used to
+> serve lanes only and disagree with the ledger above it), `/api/calibration` returns
+> percentages not fractions, the AI monitoring payload no longer hardcodes
+> `win_rate: 0, pnl: 0`, and `ai_cost_today` is real. Three dead endpoints the page
+> called (`/api/analysis`, `/api/trades/rtf`) now exist, plus a new real
+> `/api/inventory`. `check-server` grew six audits that fail the build if a value
+> reappears in the markup. Full detail: HANDOFF.md 2026-11-29 addendum.
+>
 > **429 BREAKER FIXED (2026-11-28, permanent):** Kalshi market reads are now
 > **AUTHENTICATED**. The account's Read bucket refills 200 tokens/s (bucket 600)
 > and `/markets` costs **50 tokens, not the documented 10**, so ladder reads
