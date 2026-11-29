@@ -9,6 +9,9 @@ state.json
 *.swo
 ~*
 state.backup.json
+state.backup.*.json
+_*.txt
+_*.err
 state.json.tmp
 state.json.golden
 server.log
