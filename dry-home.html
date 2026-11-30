@@ -256,7 +256,14 @@ pre{
 .cproof{font-size:10px;color:var(--dim);margin-top:4px;min-height:12px}
 .recs{list-style:none;padding:0;margin:0}
 .recs li{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin:6px 0;font-size:12.5px}
-.cchart{height:54px;margin:8px 0 6px}
+.cchart{height:54px;margin:8px 0 6px;position:relative}
+/* EMPTY / UNBOUND CHART STATE (2026-11-30). When a series has no points the chart must still
+   READ AS A CHART. The first version of the binding hid both axes and put its message in a
+   Chart.js title - in a 104px canvas that clipped to a blank box, so the operator reported
+   "you killed the charts". The message is an overlay now, centred, and it cannot be clipped. */
+.chart-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  text-align:center;font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;
+  color:#7d8b9e;padding:8px;pointer-events:none;z-index:2}
 /* Strategy cards get a taller curve than the compact feed cards - the per-card
    P&L line is the reason to open a card, and at 54px it was unreadable. */
 .cards .cchart{height:104px;margin:10px 0 8px}
@@ -2362,14 +2369,30 @@ function stampSeries(el, s) {
   return s || null;
 }
 function emptyOpts(text) {
+  // Keep a faint FRAME (grid + ticks) so the element still reads as a chart, and leave the
+  // legible message to the HTML overlay - a Chart.js title clipped in a 104px canvas is what
+  // made every empty card look like a dead box (operator: "you killed the charts").
   return {
     responsive: true, maintainAspectRatio: false, animation: false,
-    plugins: {
-      legend: { display: false },
-      title: { display: true, text: text, color: '#8a97a8', font: { size: 11 }, padding: { top: 34, bottom: 0 } },
+    plugins: { legend: { display: false }, tooltip: { enabled: false } },
+    scales: {
+      x: { display: true, ticks: { display: false }, grid: { color: 'rgba(255,255,255,.04)' } },
+      y: { display: true, ticks: { display: false }, grid: { color: 'rgba(255,255,255,.04)' } },
     },
-    scales: { x: { display: false }, y: { display: false } },
   };
+}
+// The overlay that states an empty/unbound chart's reason, and clears it when data arrives.
+function markEmpty(canvasEl, text) {
+  const wrap = canvasEl && canvasEl.parentNode;
+  if (!wrap) return;
+  let d = wrap.querySelector('.chart-empty');
+  if (!d) { d = document.createElement('div'); d.className = 'chart-empty'; wrap.appendChild(d); }
+  d.textContent = text;
+}
+function clearEmpty(canvasEl) {
+  const wrap = canvasEl && canvasEl.parentNode;
+  const d = wrap && wrap.querySelector('.chart-empty');
+  if (d) d.remove();
 }
 function seriesOpts(s, o) {
   return {
@@ -2400,15 +2423,22 @@ function drawSeriesChart(canvasId, opts) {
   if (sparks[canvasId]) { sparks[canvasId].destroy(); delete sparks[canvasId]; }
   const o = opts || {};
   if (!s) {
-    sparks[canvasId] = new Chart(ctx, { type: 'line', data: { labels: ['NOT BOUND'], datasets: [] },
-      options: emptyOpts('NOT BOUND - the server issued no series for ' + canvasId) });
+    markEmpty(ctx, 'NOT BOUND\nthe server issued no series for ' + canvasId);
+    sparks[canvasId] = new Chart(ctx, { type: 'line', data: { labels: ['-'], datasets: [] }, options: emptyOpts() });
     return;
   }
   if (s.empty) {
-    sparks[canvasId] = new Chart(ctx, { type: 'line', data: { labels: ['no data'], datasets: [] },
-      options: emptyOpts('no data - ' + s.source + ' \u00b7 ' + ((SERIES.empty_reasons || {})[s.id] || 'empty series')) });
+    // Say WHY it is empty AND where the activity actually is. A lane with no closed trades is
+    // not a broken chart - it is a strategy that has not settled anything, which is a real fact
+    // and worth showing next to the strategies that have.
+    const where = (SERIES.missing_charts && SERIES.missing_charts.length)
+      ? 'activity is in: ' + SERIES.missing_charts.join(', ') : '';
+    markEmpty(ctx, [o.emptyText || 'no closed trades yet for this series',
+      ((SERIES.empty_reasons || {})[s.id] || ''), s.source, where].filter(Boolean).join('\n'));
+    sparks[canvasId] = new Chart(ctx, { type: 'line', data: { labels: ['-'], datasets: [] }, options: emptyOpts() });
     return;
   }
+  clearEmpty(ctx);
   // A series may carry POINTS instead of labels/values (the edge-decay scatter). Either way
   // the numbers are the server's, and the digest covers them (2026-11-30).
   if (s.points && s.points.length) {
@@ -2456,11 +2486,12 @@ function drawChart() {
   // "no closed trades yet", which looks exactly like a real book that has gone nowhere -
   // the operator could not tell "no data" from "no profit".
   if (!s || s.empty) {
-    chart = new Chart(ctx, { type: 'line', data: { labels: ['no data'], datasets: [] },
-      options: emptyOpts(!s ? 'NOT BOUND - the server issued no pnlChart series'
-        : ('no data - ' + s.source + ' \u00b7 ' + ((SERIES.empty_reasons || {})['pnlChart'] || ''))) });
+    markEmpty(ctx, !s ? 'NOT BOUND - the server issued no pnlChart series'
+      : ['no closed trades yet', (SERIES.empty_reasons || {})['pnlChart'] || '', s.source].filter(Boolean).join('\n'));
+    chart = new Chart(ctx, { type: 'line', data: { labels: ['-'], datasets: [] }, options: emptyOpts() });
     return;
   }
+  clearEmpty(ctx);
   chart = new Chart(ctx, {
     type: 'line',
     data: {
@@ -2753,11 +2784,13 @@ function drawSparks(cards) {
   (cards || LIVE.strategy_cards || []).forEach(c => {
     if (!$('spark-' + c.name)) return;
     const s = seriesForId('spark-' + c.name);
+    // The card's own lane may have settled nothing. Say that, and say where the activity is.
     drawSeriesChart('spark-' + c.name, {
       title: false,
       label: 'Cumulative P&L ($)',
       color: s ? moneyColour(s.last) : 'rgba(96,116,148,.75)',
       titleText: s ? (s.n + ' settled \u00b7 from the server series') : '',
+      emptyText: 'this lane has settled no trades',
     });
   });
 }
@@ -3528,14 +3561,16 @@ function renderMonitoringPanels(d) {
         const mcan = document.getElementById('monthCurve');
         const ms = stampSeries(mcan, seriesForId('monthCurve'));
         const mOk = ms && !ms.empty;
+        // The month chart is empty until the union book settles something this month.
+        if (!mOk) markEmpty(mcan, ['no settled trades this month', (SERIES.empty_reasons || {}).monthCurve || ''].filter(Boolean).join('\n'));
+        else clearEmpty(mcan);
         chart = new Chart(mcan, {
           type: 'line',
-          data: { labels: mOk ? ms.labels : ['no data'],
+          data: { labels: mOk ? ms.labels : ['-'],
             datasets: mOk ? [{ label: 'Cumulative P&L', data: ms.values,
               borderColor: moneyColour(ms.last), backgroundColor: 'rgba(46,230,168,.12)',
               tension: 0.35, fill: true, pointRadius: 2.5, borderWidth: 2 }] : [] },
-          options: mOk ? seriesOpts(ms, { title: false })
-            : emptyOpts('no month series from the server - ' + ((SERIES.empty_reasons || {}).monthCurve || '')) });
+          options: mOk ? seriesOpts(ms, { title: false }) : emptyOpts() });
       }
     });
   }

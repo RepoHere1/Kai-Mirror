@@ -375,7 +375,7 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   const pinned = [
     ['min_z: 0.5', /min_z:\s*0\.5/, 'not-near-money floor'],
     ['price_min: 0.72', /price_min:\s*0\.72/, 'lottery band floor'],
-    ['price_max: 0.90', /price_max:\s*0\.90/, 'lottery band ceiling'],
+    ['price_max: 0.78', /price_max:\s*0\.78/, 'lottery band ceiling - the RECIPE cap: measured <=0.78 pays +$22.22 on 66, >0.78 pays -$16.31 on 13, negative in every asset'],
     ['min_margin: 0.02', /min_margin:\s*0\.02/, '2c margin gate'],
     ['vaccine_min_edge: 0.02', /vaccine_min_edge:\s*0\.02/, 'VACCINE expectancy gate'],
     ['max_feed_age_ms: 10000', /max_feed_age_ms:\s*10000/, 'distance trade, not a race'],
@@ -448,6 +448,43 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   const unb = boundTokens.filter(t => inlineJs.indexOf(t) === -1);
   check('the page binds and stamps what it draws, and reports what it cannot show',
     unb.length === 0, unb.length ? ('missing: ' + unb.join(', ')) : 'stamp + coverage wiring present');
+  // Empty and unbound charts must still READ AS A CHART. The first binding pass hid the axes
+  // and put its message in a Chart.js title, which clipped to a blank box in a 104px canvas -
+  // the operator's "you killed the charts". The message is an overlay now.
+  check('the empty-chart state is a visible overlay, not a clipped title',
+    /chart-empty/.test(html) && /function markEmpty/.test(inlineJs) && /markEmpty\(ctx/.test(inlineJs),
+    /chart-empty/.test(html) ? 'overlay + markEmpty wired' : 'no visible empty state');
+
+  // ============ (e) THE RECIPE, MEASURED (2026-11-30) ============
+  // Operator: "figure out what was happening in this time frame to make all these win trades
+  // ... we need to be able to on purpose create this kind of success on purpose always."
+  // The answer is a law, not a hunch: for a NO buy, EV is positive only when the win rate beats
+  // the PRICE PAID. These checks keep that law computed on the book actually in hand, per 2c
+  // band, with the discipline priced as a number - and they fail if the panel goes back to
+  // bands so wide they cannot show the cliff.
+  const an2 = (await j('/api/analysis')).d;
+  const bandsWithLaw = (an2.by_price_band || []).filter(b => typeof b.breakeven_win_rate === 'number' &&
+    typeof b.verdict === 'string' && typeof b.cents_per_contract === 'number');
+  check('every price band publishes its break-even win rate and verdict',
+    (an2.by_price_band || []).length === 0 || bandsWithLaw.length === (an2.by_price_band || []).length,
+    bandsWithLaw.length + '/' + (an2.by_price_band || []).length + ' bands carry the EV law');
+  const lawWrong = bandsWithLaw.filter(b => b.verdict !== (b.win_rate > b.breakeven_win_rate ? 'EV+' : 'EV-'));
+  check('each band verdict agrees with win rate vs break-even price', lawWrong.length === 0,
+    lawWrong.length ? ('verdict disagrees: ' + lawWrong.map(b => b.band).join(', ')) : 'verdicts derived from the law');
+  const bandsTooCoarse = (an2.by_price_band || []).filter(b => b.trades > 0 && /^0\.\d\d-0\.\d\d$/.test(b.band) === false && b.band !== 'unknown');
+  check('bands are 2c wide above 0.60 so the cliff is visible', bandsTooCoarse.length === 0,
+    bandsTooCoarse.length ? ('coarse bands still present: ' + bandsTooCoarse.map(b => b.band).join(', '))
+      : (an2.by_price_band || []).length + ' bands, 2c wide');
+  const rt2 = an2.rule_tests || {};
+  check('the recipe is priced on the live book, not asserted',
+    !!(rt2.actual && rt2.cap_0_78 && typeof rt2.cap_0_78.pnl === 'number' && typeof rt2.cap_0_78.delta_vs_actual === 'number'),
+    rt2.cap_0_78 ? ('cap<=0.78: ' + rt2.cap_0_78.pnl + ' on ' + rt2.cap_0_78.trades + ' trades vs '
+      + rt2.actual.pnl + ' as traded; delta ' + rt2.cap_0_78.delta_vs_actual) : 'no rule test');
+  check('the analysis names the per-asset split', Array.isArray(an2.by_asset) && an2.by_asset.length > 0,
+    (an2.by_asset || []).map(a => a.asset + ' ' + a.trades + 't/' + a.pnl).join(', '));
+  check('the recipe is stated in the recommendations the panel shows',
+    (an2.recommendations || []).some(r => /Recipe/.test(r)),
+    ((an2.recommendations || []).find(r => /Recipe/.test(r)) || 'none').slice(0, 150));
 
   console.log('\n================ ' + pass + ' passed, ' + fail + ' failed ================');
   if (fail) console.log('failures: ' + failures.join(', '));

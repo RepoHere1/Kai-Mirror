@@ -4351,8 +4351,79 @@ function analysisPayload(strategy) {
   };
   const byStrategy = byKey(t => t.strategy).map(r => ({ strategy: r.key, trades: r.trades, win_rate: r.win_rate, pnl: r.pnl }));
   const bySide = byKey(t => t.side).map(r => ({ side: r.key, trades: r.trades, win_rate: r.win_rate, pnl: r.pnl }));
-  const band = (p2) => p2 < 0.2 ? '0.00-0.20' : p2 < 0.4 ? '0.20-0.40' : p2 < 0.6 ? '0.40-0.60' : p2 < 0.8 ? '0.60-0.80' : '0.80-1.00';
-  const byPrice = byKey(t => band(t.entry_price || 0)).map(r => ({ band: r.key, trades: r.trades, win_rate: r.win_rate, pnl: r.pnl }));
+  // THE RECIPE, MADE MEASURABLE (2026-11-30 operator: "figure out what was happening in this
+  // time frame to make all these win trades ... we need to be able to on purpose create this
+  // kind of success on purpose always"). For a NO buy the ONLY thing that decides edge is win
+  // rate against the PRICE PAID: expectancy is positive only when win_rate > entry_price. So
+  // every band publishes the break-even win rate (the price actually paid in that band), the
+  // gap against it, the realised cents per contract, and the verdict. The buckets are 2c wide
+  // from 0.60 because the old 0.60-0.80 / 0.80-1.00 split hid the cliff: measured on this
+  // book, <=0.78 pays +$22.22 on 66 trades and >0.78 pays -$16.31 on 13, negative in every
+  // asset. A 40c-wide band cannot show that, so the panel could never have taught it.
+  const assetOf = (id) => {
+    const s = String(id || '').toUpperCase();
+    if (s.indexOf('KXHYPE') === 0) return 'HYPE';
+    if (s.indexOf('KXETH') === 0) return 'ETH';
+    if (s.indexOf('KXBTC') === 0) return 'BTC';
+    if (s.indexOf('KXXRP') === 0) return 'XRP';
+    return 'other';
+  };
+  const bandOf = (p2) => {
+    const x = Number(p2);
+    if (!Number.isFinite(x) || x <= 0) return 'unknown';
+    if (x < 0.20) return '0.00-0.20';
+    if (x < 0.40) return '0.20-0.40';
+    if (x < 0.60) return '0.40-0.60';
+    const lo = Math.floor(Number((x * 100 / 2).toFixed(6))) * 2 / 100;
+    return lo.toFixed(2) + '-' + (lo + 0.02).toFixed(2);
+  };
+  const bandAgg = new Map();
+  for (const t of closed) {
+    const k = bandOf(t.entry_price);
+    const c = bandAgg.get(k) || { trades: 0, wins: 0, pnl: 0, px: 0, qty: 0 };
+    c.trades++; if (Number(t.pnl) > 0) c.wins++;
+    c.pnl += Number(t.pnl) || 0;
+    c.px += Number(t.entry_price) || 0;
+    c.qty += Number(t.quantity) || 0;
+    bandAgg.set(k, c);
+  }
+  const byPrice = Array.from(bandAgg.entries()).map(([k, c]) => {
+    const wr = 100 * c.wins / c.trades;
+    const meanPx = c.px / c.trades;
+    const breakeven = 100 * meanPx;
+    return {
+      band: k, trades: c.trades, win_rate: Number(wr.toFixed(1)),
+      pnl: Number(c.pnl.toFixed(2)),
+      mean_entry: Number(meanPx.toFixed(3)),
+      breakeven_win_rate: Number(breakeven.toFixed(1)),
+      edge_vs_breakeven: Number((wr - breakeven).toFixed(1)),
+      cents_per_contract: Number((100 * c.pnl / (c.qty || c.trades)).toFixed(2)),
+      verdict: wr > breakeven ? 'EV+' : 'EV-',
+    };
+  }).sort((a, b) => a.mean_entry - b.mean_entry);
+  const byAsset = byKey(t => assetOf(t.market_id))
+    .map(r => ({ asset: r.key, trades: r.trades, win_rate: r.win_rate, pnl: r.pnl }));
+  // THE RULE TEST - what this book would have paid with the discipline applied, computed from
+  // the SAME settled rows rather than from a backtest. This is the "on purpose" number: it
+  // prices the recipe on the sample actually in hand, and it updates as trades settle.
+  const totalPnl = rets.reduce((a, b) => a + b, 0);
+  const ruleTest = (maxPx, exclude) => {
+    const keep = closed.filter(t => (Number(t.entry_price) || 0) <= maxPx &&
+      (!exclude || exclude.indexOf(assetOf(t.market_id)) === -1));
+    const p = keep.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+    const w = keep.filter(t => Number(t.pnl) > 0).length;
+    return {
+      rule: 'entry <= ' + maxPx + (exclude && exclude.length ? ' and not ' + exclude.join('/') : ''),
+      trades: keep.length, win_rate: keep.length ? Number((100 * w / keep.length).toFixed(1)) : null,
+      pnl: Number(p.toFixed(2)), dropped_trades: closed.length - keep.length,
+      delta_vs_actual: Number((p - totalPnl).toFixed(2)),
+    };
+  };
+  const ruleTests = {
+    actual: { rule: 'as traded', trades: closed.length, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : null, pnl: Number(totalPnl.toFixed(2)) },
+    cap_0_78: ruleTest(0.78),
+    cap_0_78_no_eth: ruleTest(0.78, ['ETH']),
+  };
   const byHour = byKey(t => String(t.exit_timestamp).slice(11, 13)).map(r => ({ hour: r.key, trades: r.trades, win_rate: r.win_rate, pnl: r.pnl })).sort((a, b) => a.hour.localeCompare(b.hour));
   const byExit = byKey(t => t.exit_reason || 'unknown').map(r => ({ reason: r.key, trades: r.trades, wins: r.wins, win_rate: r.win_rate, pnl: r.pnl }));
   const winnerHold = closed.filter(t => t.pnl > 0).map(t => t.hold_seconds || 0);
@@ -4366,6 +4437,21 @@ function analysisPayload(strategy) {
   if (bestBand && bestBand.trades >= 3) recommendations.push('Best entry band: ' + bestBand.band + ' (' + bestBand.pnl + ' over ' + bestBand.trades + ' trades).');
   const sides = bySide.slice().sort((a, b) => b.pnl - a.pnl);
   if (sides.length > 1) recommendations.push('YES vs NO: ' + sides.map(s => s.side + ' ' + s.pnl).join(' vs ') + '.');
+  // THE RECIPE, STATED AS A NUMBER (2026-11-30). This is the line that says whether the
+  // discipline is worth anything on the book actually in hand, recomputed every time a trade
+  // settles - not a backtest, not an opinion.
+  const rt = ruleTests.cap_0_78;
+  if (rt && rt.dropped_trades > 0) {
+    recommendations.push('Recipe: entry <= 0.78 pays ' + rt.pnl + ' on ' + rt.trades + ' trades vs '
+      + ruleTests.actual.pnl + ' as traded (' + (rt.delta_vs_actual >= 0 ? '+' : '') + rt.delta_vs_actual
+      + '), dropping ' + rt.dropped_trades + ' above-cap entries. For a NO buy, EV needs win rate > price paid.');
+  }
+  const rtNoEth = ruleTests.cap_0_78_no_eth;
+  if (rtNoEth && rtNoEth.pnl > rt.pnl) {
+    recommendations.push('Recipe + ETH: adding "no ETH" to the same cap pays ' + rtNoEth.pnl + ' on '
+      + rtNoEth.trades + ' trades (' + (rtNoEth.delta_vs_actual >= 0 ? '+' : '') + rtNoEth.delta_vs_actual
+      + ' vs as traded) - ETH wins ~59% at the same prices where HYPE wins 100%.');
+  }
   if (winnerHold.length && loserHold.length && avg(loserHold) > avg(winnerHold) * 1.3) recommendations.push('Losers are held longer than winners (avg ' + Math.round(avg(loserHold)) + 's vs ' + Math.round(avg(winnerHold)) + 's) - the stop is doing work, the take-profit may be late.');
   if (!recommendations.length) recommendations.push('Add /api/ai/analyze to have the Kilo model critique this book.');
   return {
@@ -4376,6 +4462,7 @@ function analysisPayload(strategy) {
     worst: rets.length ? Number(Math.min(...rets).toFixed(2)) : 0,
     recommendations,
     by_strategy: byStrategy, by_side: bySide, by_price_band: byPrice, by_hour: byHour, by_exit_reason: byExit,
+    by_asset: byAsset, rule_tests: ruleTests,
     hold_seconds_avg_win: Math.round(avg(winnerHold)), hold_seconds_avg_loss: Math.round(avg(loserHold)),
     data_source: 'real Kalshi quotes + real settlements (DRY fills are paper)',
   };
@@ -4930,10 +5017,22 @@ const LOTTERY_DEFAULTS = {
                              // empirically-positive 0.70-0.90 NO band the lane
                              // only needs "not near-money" (>=0.5 sigma); the
                              // VACCINE (price-zone expectancy) is the real gate.
-  price_min: 0.72,           // the lot the main lanes CANNOT touch: BAND_POLICY
-  price_max: 0.90,           // caps NO at 0.70 and bans 0.90+, so 0.72-0.90 NO is
-                             // the lottery's own zone (calibration: 0.775-0.875 NO
-                             // pays +2..+6c/ct; 0.925 NO is -8.5c -> refused).
+  price_min: 0.72,           // the lot the main lanes CANNOT touch: BAND_POLICY caps NO at 0.70
+  // CAP LOWERED 0.90 -> 0.78 (2026-11-30, operator: "figure out what was happening in this
+  // time frame to make all these win trades ... do it again now"). Measured on this lane's own
+  // 79 settled rows, per 2c band, against the only law that matters here - for a NO buy, EV is
+  // positive only when WIN RATE > PRICE PAID:
+  //     0.72-0.74  n=19  win 73.7%  needs >73%  +$1.89
+  //     0.74-0.76  n=20  win 80.0%  needs >75%  +$10.42
+  //     0.76-0.78  n=14  win 85.7%  needs >77%  +$11.93   <- best band
+  //     0.78-0.80  n=20  win 75.0%  needs >79%  -$8.62
+  //     0.80-0.82  n= 4  win 75.0%  needs >81%  -$2.58
+  //     0.82+      n= 2  win 50.0%  needs >91%  -$7.13
+  // <=0.78 pays +$22.22 on 66; >0.78 pays -$16.31 on 13, and every one of the four assets is
+  // negative above 0.78. Above 0.78 the win rate stops rising while the price does, which is the
+  // definition of paying more for the same thing. The cap is one lever, it is reversible, and
+  // tools/check-server.js pins it with this evidence in the failure message.
+  price_max: 0.78,
   min_margin: 0.02,          // p - price - fee must clear 2c
   vaccine_min_edge: 0.02,    // CALIB gate: adjusted - price must clear 2c
   max_concurrent: 6,

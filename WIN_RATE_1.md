@@ -188,7 +188,65 @@ only thing that matters is **`w > p`**. Preserve those rules until you have sett
 that beat them; publish the evidence when you do; and never let a metric be red unless
 money was actually lost.
 
-— WIN RATE 1, 2026-11-29
+## 8. The measured recipe (2026-11-30) — what that winning window actually was
+
+Operator: *"figure out what was happening in this time frame to make all these win trades …
+we need to be able to on purpose create this kind of success on purpose always."*
+
+**The answer is a law, and one band.** A NO contract bought at price `p` pays `1 − p` and
+loses `p`, so expectancy is positive **only when the win rate beats the price paid**. Measured
+on this book's own settled rows, in 2c bands (the old 40c-wide bands could not show this):
+
+| band | n | win rate | needs > | gap | cents/contract | P&L | verdict |
+|---|---|---|---|---|---|---|---|
+| 0.72-0.74 | 19 | 73.7% | 72.4% | +1.3 | +0.87c | +$1.89 | EV+ |
+| **0.74-0.76** | 22 | **81.8%** | 74.7% | +7.1 | +5.34c | **+$12.72** | EV+ |
+| **0.76-0.78** | 16 | **81.3%** | 76.6% | +4.7 | +5.53c | **+$9.13** | EV+ |
+| 0.78-0.80 | 20 | 75.0% | 78.3% | **−3.3** | −3.99c | **−$8.62** | EV− |
+| 0.80-0.82 | 4 | 75.0% | 80.3% | −5.3 | −6.00c | −$2.58 | EV− |
+| 0.86-0.88 | 3 | 66.7% | 86.7% | −20.0 | −37.3c | −$7.46 | EV− |
+
+**The cliff is at 0.78.** Below it the lane wins 74-82% against prices of 72-78c; above it the
+win rate *stops rising* (75%) while the price keeps going - paying more for the same thing. The
+0.82-0.86 rows read EV+ on n=2 each, which is noise, not evidence.
+
+**And a second, independent split - by asset:**
+
+| asset | n | win rate | P&L |
+|---|---|---|---|
+| **HYPE** | 21 | **95.2%** | **+$39.01** |
+| XRP | 16 | 81.3% | +$9.69 |
+| BTC | 40 | 77.5% | −$1.47 |
+| **ETH** | 20 | **60.0%** | **−$40.48** |
+
+HYPE and XRP carry the book (+$48.70). ETH at the *same* prices wins **60%** where HYPE wins
+95% - it is not the same trade, and at ~77c an entry needs a 77% win rate.
+
+**So this is what the winning window was: HYPE NO rungs bought at 0.72-0.78.** The losers in
+the same window were ETH NO rungs at the same prices, plus a handful of entries above 0.78
+(negative in all four assets).
+
+**What was changed on purpose** (`server.js → LOTTERY_DEFAULTS`): the band ceiling
+**0.90 → 0.78**, with the table above in the comment. Nothing else. The rule is priced live on
+the book by `/api/analysis`:
+
+| rule | trades | win rate | P&L | delta |
+|---|---|---|---|---|
+| as traded | 97 | 78.4% | +$6.75 | — |
+| **entry <= 0.78** | 73 | 78.1% | **+$21.97** | **+$15.22** |
+| entry <= 0.78 and not ETH | 56 | 83.9% | +$56.22 | +$49.47 |
+
+**ETH is published, not blocked - deliberately.** n=20 at 60% has a confidence interval wide
+enough to include break-even, so a permanent asset ban is not yet justified; the band rule
+rests on n=73 vs 24 and on the law itself. The `rule_tests` block recomputes both numbers every
+time a trade settles, so the ETH decision gets made on a growing sample rather than on today's.
+
+**The panel now teaches this**: `/api/analysis → by_price_band` carries `mean_entry`,
+`breakeven_win_rate`, `edge_vs_breakeven`, `cents_per_contract` and a per-band `verdict`, and
+`recommendations` states the recipe as a number. `tools/check-server.js` fails if a band stops
+publishing the law, if a verdict contradicts win-rate-vs-price, or if the bands go coarse again.
+
+— WIN RATE 1, 2026-11-29 (recipe added 2026-11-30)
 
 
 
