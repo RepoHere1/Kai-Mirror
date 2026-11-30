@@ -236,6 +236,14 @@ the book by `/api/analysis`:
 | **entry <= 0.78** | 73 | 78.1% | **+$21.97** | **+$15.22** |
 | entry <= 0.78 and not ETH | 56 | 83.9% | +$56.22 | +$49.47 |
 
+**THE CAP HAD TO BE SET IN TWO PLACES, AND THAT IS ITSELF A DEFECT.** `lotteryCfg()` merges
+`state.runtime.lottery` **over** `LOTTERY_DEFAULTS`, so the persisted override in `state.json`
+(`price_max: 0.9`) silently beat the new default: after the edit the source said 0.78 while the
+lane **kept trading 0.9**. The runtime value is now 0.78 as well (set through
+`POST /api/config`, the sanctioned path), and `tools/check-server.js` asserts the **effective**
+value read back from `/api/lottery` instead of the source text. The doctrine in the code and the
+doctrine in force are different things, and only one of them trades.
+
 **ETH is published, not blocked - deliberately.** n=20 at 60% has a confidence interval wide
 enough to include break-even, so a permanent asset ban is not yet justified; the band rule
 rests on n=73 vs 24 and on the law itself. The `rule_tests` block recomputes both numbers every

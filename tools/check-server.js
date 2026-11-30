@@ -406,6 +406,23 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   const drifted = pinned.filter(([, re4]) => !re4.test(srvSrc)).map(([label]) => label);
   check('WIN RATE 1 doctrine values are unchanged', drifted.length === 0,
     drifted.length ? ('DRIFTED: ' + drifted.join(', ') + ' - see WIN_RATE_1.md before changing') : pinned.length + ' engine thresholds pinned');
+  // THE DOCTRINE IN THE CODE IS NOT THE DOCTRINE IN FORCE. lotteryCfg() merges
+  // state.runtime.lottery OVER LOTTERY_DEFAULTS, so a persisted override silently beat the
+  // default that had just been changed: after this session's 0.90 -> 0.78 edit the source said
+  // 0.78 while the lane kept trading 0.9, which is the two-writers defect wearing a new hat.
+  // These assert the EFFECTIVE values, because that is the only config the lane trades with.
+  const lt2 = (await j('/api/lottery')).d;
+  const eff = lt2.config || {};
+  check('the RECIPE cap is in force, not merely written in the source',
+    Number(eff.price_max) === 0.78,
+    'effective price_max=' + eff.price_max + ' (source default 0.78; a persisted runtime override wins over it)');
+  check('the effective lottery band matches its doctrine',
+    Number(eff.price_min) === 0.72 && Number(eff.vaccine_min_edge) === 0.02,
+    'price_min=' + eff.price_min + ' vaccine_min_edge=' + eff.vaccine_min_edge + ' min_z=' + eff.min_z);
+  check('the lottery lane is still enabled and entering under the cap',
+    !!lt2.state && lt2.state.enabled !== false && (lt2.state.entries || 0) > 0,
+    'enabled=' + (lt2.state && lt2.state.enabled) + ' entries=' + (lt2.state && lt2.state.entries)
+      + ' open=' + (lt2.state && lt2.state.open_now));
 
   // ============ (d) SERIES BINDING (2026-11-30) ============
   // Operator: "your charts still show not whats going on in the script, revamp whatever
