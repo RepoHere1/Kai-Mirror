@@ -6,7 +6,12 @@ $errLog = Join-Path $repo 'server-err.log'
 $port = 8787
 
 # Kill any existing node on this port
-$existing = netstat -ano | Select-String ":$port "
+# ONLY THE LISTENER (2026-11-30). The filter used to be `Select-String ":$port "`, which matches
+# EVERY line containing that port - including ESTABLISHED connections owned by OTHER processes. So a
+# restart killed whatever merely held a keep-alive connection to the dashboard: one DRY restart took
+# five PIDs (the server, plus browser tabs and any tape/client with a socket open). Matching
+# LISTENING keeps the one process that actually owns the port and nothing else.
+$existing = netstat -ano | Select-String ":$port " | Select-String 'LISTENING'
 if ($existing) {
     $foundPids = $existing | ForEach-Object { ($_ -split '\s+')[-1] } | Sort-Object -Unique
     foreach ($foundPid in $foundPids) {
