@@ -96,7 +96,13 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('snapshot carries provenance', !!(snap.provenance && snap.provenance.kalshi && snap.provenance.kalshi.host), snap.provenance && snap.provenance.kalshi.host);
   const acc = (await j('/api/accounts')).d;
   console.log('dry  : cash $' + acc.accounts.dry.cash, 'equity $' + acc.accounts.dry.equity, 'open', acc.accounts.dry.open_positions, 'closed', acc.accounts.dry.closed_trades);
-  console.log('dry : cash $' + acc.accounts.dry.cash, 'portfolio $' + acc.accounts.dry.portfolio_value, 'positions', acc.accounts.dry.open_positions, 'from', acc.accounts.dry.provenance && acc.accounts.dry.provenance.host);
+  // Prints real fields only (2026-11-29): this line referenced `portfolio_value` and
+  // `provenance.host`, neither of which exists on /api/accounts, so the operator's own
+  // diagnostic printed "portfolio $undefined ... from undefined". A tool that logs
+  // nonsense is a tool that hides truth - it names the fields it actually reads now.
+  console.log('dry : cash $' + acc.accounts.dry.cash, 'equity $' + acc.accounts.dry.equity,
+    'positions', acc.accounts.dry.open_positions, 'closed', acc.accounts.dry.closed_trades,
+    'win_rate ' + acc.accounts.dry.win_rate + '%');
   check('DRY account is the server paper ledger', acc.accounts.dry.cash != null && acc.accounts.dry.ledger != null, '$' + acc.accounts.dry.cash + ' cash, ' + acc.accounts.dry.ledger.trades + ' settled');
   const rt = (await j('/api/recent-trades?page=1&per_page=25')).d;
   check('recent-trades paged shape', rt.page === 1 && typeof rt.total === 'number', 'total=' + rt.total);
@@ -344,6 +350,23 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   const badWhite = whiteLines.filter(l => !(/HOURLY REPORT|end hourly report|\$isLoss/.test(l)));
   check('no tape line paints a loss white', badWhite.length === 0,
     badWhite.length ? ('white used for: ' + badWhite.map(l => l.trim()).join(' || ')) : whiteLines.length + ' white line(s), all banner or genuine-unknown');
+
+  // (b3) GREEN IS MONEY WON, RED IS MONEY LOST - ON OUTCOME LINES ONLY (operator
+  // 2026-11-29: "make winning be green and losing be red and these hourly lines anything
+  // else but those 2"). VACCINE, HARVEST and BACKTEST each went GREEN when healthy, which
+  // quietly redefined green as "healthy" - and then a green win is indistinguishable from
+  // a green diagnostic. Status lines are Cyan (nominal) or DarkYellow (warning) now, and
+  // this fails if any line uses an outcome colour without talking about money.
+  const outcomeColourLines = tapeSrc.split(/\r?\n/).filter(l => /'(Green|Red)'/.test(l));
+  const statusPainted = outcomeColourLines.filter(l => !/pnl|isWin|isLoss/.test(l));
+  check('green and red appear only on lines about money won/lost', statusPainted.length === 0,
+    statusPainted.length ? ('status line painted with an outcome colour: ' + statusPainted.map(l => l.trim()).join(' || '))
+      : outcomeColourLines.length + ' outcome-coloured line(s), all money lines');
+  const statusColours = tapeSrc.split(/\r?\n/).filter(l => /\$(vcol|hcol|rhcol|dcol|bcol) =|PULSE alive|HOURLY REPORT/.test(l));
+  const statusGreen = statusColours.filter(l => /'(Green|Red)'/.test(l));
+  check('the hourly report lines use a status colour, not an outcome colour', statusGreen.length === 0,
+    statusGreen.length ? ('hourly line in an outcome colour: ' + statusGreen.map(l => l.trim()).join(' || '))
+      : statusColours.length + ' hourly line(s) coloured for status');
 
   // (c) THE WIN ENGINE'S THRESHOLDS ARE PINNED. These eight values are the doctrine that
   // produced WIN RATE 1; a change to any of them is a doctrine change and must be argued

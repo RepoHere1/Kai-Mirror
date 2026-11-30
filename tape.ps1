@@ -313,7 +313,11 @@ while ($true) {
       $okBk = @($warm | Where-Object { $_.status -ne 'overstated' })
       $worst = $null
       foreach ($bkt in $warm) { if ($null -eq $worst -or [double]$bkt.bias -gt [double]$worst.bias) { $worst = $bkt } }
-      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'DarkYellow' } else { 'Green' }
+      # GREEN/RED ARE RESERVED FOR MONEY (operator 2026-11-29: "make winning be green and
+      # losing be red and these hourly lines anything else but those 2"). A status panel
+      # that goes green when healthy makes green mean "healthy", and then a green win is
+      # indistinguishable from a green diagnostic. Nominal = Cyan; warning = DarkYellow.
+      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'DarkYellow' } else { 'Cyan' }
       $wtxt = 'no warm buckets (n>=20) yet'
       if ($worst) { $wtxt = ("worst {0}: model {1} real {2} (n={3})" -f $worst.bucket, [Math]::Round([double]$worst.center,2), [Math]::Round([double]$worst.realized,2), $worst.n) }
       HourLine $vcol ("VACCINE {0} warm buckets | {1} overstated / {2} ok | {3} | shadows {4} pending" -f $warm.Count, $over.Count, $okBk.Count, $wtxt, $(if ($null -ne $cal.pending_shadows_n) { $cal.pending_shadows_n } elseif ($null -ne $cal.pending_shadows -and $cal.pending_shadows -isnot [array]) { $cal.pending_shadows } else { 0 }))
@@ -330,7 +334,9 @@ while ($true) {
       # loss - it is not money that left the book, so it is no longer red. Green = the
       # measured EV is positive, DarkYellow = negative/unknown. Red is reserved for
       # settled trades that lost money (see the CLOSE lines).
-      $hcol = if ($null -eq $ev) { 'DarkYellow' } elseif ([double]$ev -gt 0) { 'Green' } else { 'DarkYellow' }
+      # Positive measured EV is NOMINAL, not "won" - Cyan, never green (see the colour law
+      # above the VACCINE line). DarkYellow = negative or not yet measured.
+      $hcol = if ($null -eq $ev) { 'DarkYellow' } elseif ([double]$ev -gt 0) { 'Cyan' } else { 'DarkYellow' }
       HourLine $hcol ("HARVEST {0} open | bids {1} filled {2} settled {3} wins {4} | EV/contract {5}" -f $hv.open_positions, $hv.stats.intents, $hv.stats.filled, $hv.stats.settled, $hv.stats.wins, $evTxt)
     }
     # REHAB v2, on the tape (operator commission 2026-11-10): DNA-revamp system
@@ -382,7 +388,8 @@ while ($true) {
     if ($bt -and $bt.strategies) {
       $vcount = @($bt.strategies | Group-Object verdict | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ' | '
       $provenN = @($bt.strategies | Where-Object { $_.verdict -eq 'PROVEN' }).Count
-      $bcol = if ($provenN -gt 0) { 'Green' } else { 'DarkYellow' }
+      # Proven strategies = a healthy diagnostic, not a win: Cyan, never green.
+      $bcol = if ($provenN -gt 0) { 'Cyan' } else { 'DarkYellow' }
       HourLine $bcol ("BACKTEST {0} ({1}d, {2} strategies) | {3}" -f $bt.generated_at, $bt.window.days, @($bt.strategies).Count, $vcount)
     }
     $btLog = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'Kai-Mirror') 'backtest_progress.log'

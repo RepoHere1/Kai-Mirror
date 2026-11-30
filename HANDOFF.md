@@ -47,6 +47,15 @@ Same pass, truth fixes the operator could see:
   `pnl`. The tape reported an unknown where it had a number. Losses are red now, honest
   `LOSS`/`WIN` labels come from the boolean, `pnl` is the tiebreaker when the field is
   absent, and **white survives only for a row that genuinely has no result**.
+* **and green meant "healthy", not "won"** (operator: *"make winning be green and losing be
+  red and these hourly lines anything else but those 2"*). Three status panels — VACCINE,
+  HARVEST and BACKTEST — turned **green** whenever things looked good, which quietly
+  redefined green as a *diagnostic* colour and made a green win indistinguishable from a
+  green diagnostic. Status lines are **Cyan** (nominal) / **DarkYellow** (warning) now, and
+  a guard fails if any tape line uses green or red without talking about money. The tape's
+  final colour law: **Green = money won · Red = money lost · DarkGray = flat · Yellow =
+  action/notice · DarkYellow = warning · Cyan = nominal/informational · White = genuinely
+  unknown or a report banner · Magenta = the server restarted.**
 * **the Certainty Scan panel "knew nothing about what's really going on"** because
   `z_survivors` is an **array** and was painted straight into a stat cell — it dumped a
   bare ticker list (`KXBTC15M-26NOV291645-45,KXETH15M-...`) and blanked when empty. Cells
