@@ -3074,6 +3074,72 @@ function aiCostSinceBoot() {
   } catch (e) { return null; }
 }
 
+// ---------------------------------------------------------------------------
+// THE RESEARCH ROSTER (2026-11-30). Operator: "the tape has 14d, 11 strategies) ... so modify
+// the HTML to show all 11 and the tally at top right needs to know how many strategies there are."
+//
+// TWO DIFFERENT POPULATIONS were sharing one word, and nothing said so. The dashboard's
+// "Strategies dry" tile counts the LANES you can start and stop (9 cards). The tape's BACKTEST
+// line counts the RESEARCH strategies backtest.js grades against 14 days of settled markets
+// (11, currently UNPROVEN 5 / LOSING 6). Neither number was wrong - they were unnamed, so a tile
+// reading "9 of 9 available" sat next to a tape reading 11 and the only honest reading of the
+// pair was "one of these is lying".
+//
+// Both are now published with their populations named, and the roster is read from the SAME FILE
+// the tape reads (backtest_results.json), so the tape and the dashboard cannot disagree. Cached
+// on mtime so a fresh backtest run appears without a restart, and the per-series tree is stripped
+// so a 100 KB research file does not ride along on every live payload.
+let BACKTEST_CACHE = { mtime: 0, data: null };
+function backtestRoster() {
+  try {
+    const p = path.join(HERE, 'backtest_results.json');
+    const st = fs.statSync(p);
+    if (BACKTEST_CACHE.data && BACKTEST_CACHE.mtime === st.mtimeMs) return BACKTEST_CACHE.data;
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const r2 = (v, d) => (v == null ? null : Number(Number(v).toFixed(d)));
+    const strategies = (raw.strategies || []).map(s => ({
+      name: s.name, verdict: s.verdict || 'UNKNOWN',
+      trades: s.n_trades != null ? s.n_trades : null,
+      win_rate: s.win_rate != null ? Number((100 * s.win_rate).toFixed(1)) : null,
+      pnl: r2(s.total_pnl, 2),
+      ev_per_trade: r2(s.ev_per_trade, 4),
+      avg_price: r2(s.avg_price, 3),
+      risked: r2(s.total_risked, 2),
+      max_drawdown: r2(s.max_drawdown, 2),
+      ci: (s.ci_lo != null && s.ci_hi != null) ? [r2(s.ci_lo, 3), r2(s.ci_hi, 3)] : null,
+      description: s.description || '', file: s.file || null,
+    }));
+    const verdicts = {};
+    for (const s of strategies) verdicts[s.verdict] = (verdicts[s.verdict] || 0) + 1;
+    const data = {
+      source: 'backtest_results.json', generated_at: raw.generated_at || null,
+      window_days: (raw.window && raw.window.days) || null,
+      from: (raw.window && raw.window.from) || null, to: (raw.window && raw.window.to) || null,
+      count: strategies.length, strategies, verdicts,
+      note: 'RESEARCH strategies graded by the backtester over settled markets - not the live lanes. The cards are the lanes; these are the candidates being tested against them.',
+    };
+    BACKTEST_CACHE = { mtime: st.mtimeMs, data };
+    return data;
+  } catch (e) {
+    return { source: 'backtest_results.json', error: String(e && e.message || e), count: 0,
+      strategies: [], verdicts: {}, note: 'no backtest results readable' };
+  }
+}
+// Strategies that have booked into the neutral book WITHOUT being a lane: the scanners
+// (lottery / sniper / certainty). Derived from the settled rows, never listed by hand - a
+// hand-written roster is precisely how the dashboard came to show "9 of 9 available" next to a
+// tape reporting 11.
+function scannerStrategies() {
+  try {
+    const lanes = new Set(LANES.map(l => l.name));
+    const seen = new Set();
+    for (const t of ledgerClosed()) {
+      const s = String(t.strategy || '').trim();
+      if (s && !lanes.has(s)) seen.add(s);
+    }
+    return Array.from(seen).sort();
+  } catch (e) { return []; }
+}
 function snapshotPayload(book) {
   const b = 'dry';  // Kai-Mirror is DRY-only: the mode never changes.
   const dry = dryAccountPayload();
@@ -3088,6 +3154,19 @@ function snapshotPayload(book) {
       equity: dry.curve,
       positions: dryPositions(),
       strategy_cards: cards(),
+      // TWO POPULATIONS, NAMED (2026-11-30). The tile used to say "9 of 9 available" while the
+      // tape said "11 strategies" and neither said what it was counting. Now both are published:
+      // the LANES (cards, start/stoppable), the RESEARCH strategies the backtester grades, and the
+      // SCANNER strategies that have booked into the neutral book - the last set derived from the
+      // settled rows rather than listed by hand, because a hand-written list is exactly how this
+      // dashboard lost track of `lottery` in the first place.
+      backtest_roster: backtestRoster(),
+      strategy_accounting: {
+        lanes: LANES.length,
+        lanes_running: LANES.filter(l => laneState(l.name).running).length,
+        research: backtestRoster().count,
+        scanners: scannerStrategies(),
+      },
       trades: tradesStats(),
       ledger: ledgerStats(),
       data: { dry: { win_rate: dry.win_rate }, ai_cost_since_boot: aiCostSinceBoot() },

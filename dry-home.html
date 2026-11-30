@@ -781,6 +781,26 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
       <div id="activityRows" style="margin-top:10px"></div>
       <div class="mono" id="activityNote" style="color:var(--faint);font-size:11px;margin-top:8px">&mdash;</div>
     </div>
+
+    <!-- ============ RESEARCH STRATEGIES - all of them, not just the lanes ============ -->
+    <!-- (2026-11-30) Operator: "the tape has 14d, 11 strategies) ... so modify the HTML to show all
+         11 and the tally at top right needs to know how many strategies there are."
+         The tape's BACKTEST line prints "(14d, 11 strategies) | UNPROVEN 5 | LOSING 6" and this page
+         showed 9 cards and a tally reading "9 of 9 available". Both numbers were right and the pair
+         was nonsense, because they count DIFFERENT THINGS: the cards are the live LANES you can
+         start and stop; these 11 are the RESEARCH strategies backtest.js grades against settled
+         markets. Rendering all 11 here, from the same file the tape reads, is how that stops being
+         a contradiction. Every number below comes from the backtest's own results file. -->
+    <div id="backtestPanel" style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+        <b style="font-size:13px">Research strategies &mdash; every one the backtester grades</b>
+        <span class="mono" id="backtestSource" style="color:var(--faint);font-size:11px">source: backtest_results.json &middot; loading&hellip;</span>
+      </div>
+      <div id="backtestRows" style="margin-top:10px">
+        <div class="mono" style="color:var(--faint);font-size:12px">loading&hellip;</div>
+      </div>
+      <div class="mono" id="backtestNote" style="color:var(--faint);font-size:11px;margin-top:8px">&mdash;</div>
+    </div>
   </div>
 </div>
 
@@ -1715,7 +1735,17 @@ function paint(s) {
     ? 'no LLM usage logged yet'
     : 'tracked in-process since boot \u00b7 resets on restart \u00b7 full log below');
   set('tRunning', s.running_count == null ? '\u2014' : s.running_count);
-  set('tRunningNote', 'of ' + (((s.strategy_cards || []).length) || '\u2014') + ' available');
+  // TWO POPULATIONS, NAMED (2026-11-30). This tile counts the LANES - the cards you can start and
+  // stop. The tape's BACKTEST line counts the RESEARCH strategies the backtester grades against
+  // settled markets, which is the same 11 the roster panel below lists. A tile reading "9 of 9
+  // available" sitting beside a tape reading "11 strategies" is the dashboard's version of a lie
+  // even when both numbers are correct, because the pair says one of them must be wrong.
+  const acc = s.strategy_accounting || {};
+  const laneCount = acc.lanes || ((s.strategy_cards || []).length) || '\u2014';
+  set('tRunningNote', acc.research != null
+    ? ('of ' + laneCount + ' lanes \u00b7 ' + acc.research + ' research graded')
+    : ('of ' + laneCount + ' available'));
+  paintBacktestRoster(s.backtest_roster);
   // The render stamp is the honest "when did this page last paint" - it used to
   // be a hardcoded date from October.
   set('renderStamp', 'Rendered ' + new Date().toLocaleString());
@@ -2856,6 +2886,57 @@ function paintActivity() {
       titleText: s ? (s.n + ' settled \u00b7 ' + s.source) : '',
     });
   });
+}
+// ===========================================================================
+// RESEARCH STRATEGIES, ALL OF THEM (2026-11-30)
+// ===========================================================================
+// Rendered from the SERVER's roster, which is read from the same backtest_results.json the tape
+// reads - so the tape's "11 strategies" and this table cannot disagree. Every row is rendered, not
+// the ones that fit and not a hand-picked few: 5 of these say UNPROVEN and 6 say LOSING, and the
+// operator asked to see all 11. The verdicts are the backtester's own, and so is every number.
+function paintBacktestRoster(roster) {
+  const wrap = $('backtestRows');
+  if (!wrap) return;
+  const r = roster || {};
+  const src = $('backtestSource');
+  if (src) {
+    src.textContent = 'source: ' + (r.source || 'backtest_results.json')
+      + (r.window_days ? (' \u00b7 ' + r.window_days + 'd window') : '')
+      + (r.generated_at ? (' \u00b7 run ' + timeAgo(r.generated_at)) : '');
+  }
+  const list = r.strategies || [];
+  const note = $('backtestNote');
+  if (!list.length) {
+    wrap.innerHTML = '<div class="mono" style="color:var(--faint);font-size:12px">'
+      + esc(r.error || 'no backtest results readable') + '</div>';
+    if (note) note.textContent = 'the tape reads the same file, so it will be empty there too';
+    return;
+  }
+  const vcol = v => (v === 'LOSING' ? 'var(--red,#e05252)'
+    : (v === 'PROVEN' ? 'var(--green,#2ee6a8)' : 'var(--faint)'));
+  const rows = list.map(s => '<tr>'
+    + '<td>' + esc(s.name) + (s.description
+      ? '<div class="mono" style="color:var(--faint);font-size:10px;max-width:430px">'
+        + esc(String(s.description).slice(0, 130)) + '</div>' : '') + '</td>'
+    + '<td class="mono" style="color:' + vcol(s.verdict) + '">' + esc(s.verdict) + '</td>'
+    + '<td class="num">' + num(s.trades) + '</td>'
+    + '<td class="num">' + (s.win_rate == null ? '\u2014' : pct(s.win_rate)) + '</td>'
+    + '<td class="num">' + (s.ev_per_trade == null ? '\u2014' : money(s.ev_per_trade)) + '</td>'
+    + '<td class="num">' + (s.pnl == null ? '\u2014' : money(s.pnl)) + '</td>'
+    + '<td class="num">' + (s.risked == null ? '\u2014' : money(s.risked)) + '</td>'
+    + '<td class="num">' + (s.max_drawdown == null ? '\u2014' : money(s.max_drawdown)) + '</td>'
+    + '<td class="num mono">' + (s.ci ? ('[' + s.ci[0] + ', ' + s.ci[1] + ']') : '\u2014') + '</td>'
+    + '</tr>').join('');
+  wrap.innerHTML = '<div class="scroll" style="max-height:320px"><table><thead><tr>'
+    + '<th>strategy</th><th>verdict</th><th class="num">trades</th><th class="num">win%</th>'
+    + '<th class="num">EV/trade</th><th class="num">P&L</th><th class="num">risked</th>'
+    + '<th class="num">maxDD</th><th class="num">95% CI win%</th>'
+    + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+  if (note) {
+    const v = r.verdicts || {};
+    const vt = Object.keys(v).sort().map(k => k + ' ' + v[k]).join(' \u00b7 ');
+    note.textContent = list.length + ' research strategies: ' + (vt || 'no verdicts') + '. ' + (r.note || '');
+  }
 }
 function cumulativeLabel(c) { return 'Cumulative P&L ($) - ' + (c.trades || 0) + ' closed'; }
 function sparkOptions(flat, pts) {

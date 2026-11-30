@@ -588,6 +588,46 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   const unb = boundTokens.filter(t => inlineJs.indexOf(t) === -1);
   check('the page binds and stamps what it draws, and reports what it cannot show',
     unb.length === 0, unb.length ? ('missing: ' + unb.join(', ')) : 'stamp + coverage wiring present');
+
+  // ============ (h) TWO POPULATIONS, NAMED (2026-11-30) ============
+  // Operator: "the tape has 14d, 11 strategies) ... so modify the HTML to show all 11 and the tally
+  // at top right needs to know how many strategies there are." The tile counted LANES (9) while the
+  // tape counted RESEARCH strategies (11) and neither said which - a pair of correct numbers that
+  // read as a contradiction. These checks keep both counts published, keep them equal to the file
+  // the tape reads, and keep all 11 rendered.
+  const sAcct = (await j('/api/live?book=dry')).d;
+  const acct = sAcct.strategy_accounting || {};
+  check('the live payload names both populations',
+    typeof acct.lanes === 'number' && typeof acct.research === 'number' && typeof acct.lanes_running === 'number',
+    'lanes=' + acct.lanes + ' running=' + acct.lanes_running + ' research=' + acct.research +
+      ' scanners=' + JSON.stringify(acct.scanners || []));
+  const roster = sAcct.backtest_roster || {};
+  check('the roster lists every strategy it counts',
+    Array.isArray(roster.strategies) && roster.count === roster.strategies.length && roster.count > 0,
+    'count=' + roster.count + ' listed=' + ((roster.strategies || []).length));
+  // THE TAPE AND THE PAGE MUST AGREE: the tape reads backtest_results.json directly, so the API's
+  // count has to equal that file's, or the two are reporting different things again.
+  let fileCount = null;
+  try {
+    const btRaw = JSON.parse(fsx.readFileSync(pathx.join(root, 'backtest_results.json'), 'utf8'));
+    fileCount = (btRaw.strategies || []).length;
+  } catch (e) { }
+  check('the dashboard roster count equals the file the tape reads',
+    fileCount != null && fileCount === roster.count,
+    'backtest_results.json has ' + fileCount + ', the API published ' + roster.count);
+  const verdictSum = Object.keys(roster.verdicts || {}).reduce((a, k) => a + roster.verdicts[k], 0);
+  check('every strategy carries a verdict and they add up',
+    verdictSum === roster.count,
+    JSON.stringify(roster.verdicts || {}) + ' = ' + verdictSum + ' of ' + roster.count);
+  check('the page renders the research roster and does not slice it down',
+    /function paintBacktestRoster/.test(inlineJs) && /backtestPanel/.test(html) &&
+    /paintBacktestRoster\(s\.backtest_roster\)/.test(inlineJs) &&
+    /const rows = list\.map\(/.test(inlineJs) && !/list\.slice\(0,/.test(inlineJs),
+    /list\.slice\(0,/.test(inlineJs) ? 'the roster is being sliced - it would hide some of the 11'
+      : 'all rows rendered, from the server roster');
+  check('the strategy tally counts names its population, not just the card count',
+    /strategy_accounting/.test(inlineJs) && /lanes/.test(inlineJs) && !/set\('tRunningNote', 'of ' \+ \(\(\(s\.strategy_cards/.test(inlineJs),
+    'the tile reads strategy_accounting (lanes vs research) instead of the card array alone');
   // Empty and unbound charts must still READ AS A CHART. The first binding pass hid the axes
   // and put its message in a Chart.js title, which clipped to a blank box in a 104px canvas -
   // the operator's "you killed the charts". The message is an overlay now.
