@@ -459,6 +459,42 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
     fsx.existsSync(pathx.join(root, 'SIM_FINDINGS.md')) &&
     /84/.test(fsx.readFileSync(pathx.join(root, 'SIM_FINDINGS.md'), 'utf8')),
     fsx.existsSync(pathx.join(root, 'SIM_FINDINGS.md')) ? 'SIM_FINDINGS.md present (records the 84x duplication trap)' : 'SIM_FINDINGS.md missing');
+
+  // ============ (g) THE RE-INSERTION REPAIR (2026-11-30) ============
+  // syncStateToDb() re-inserted the whole history on every boot and no table had a unique
+  // constraint, so the database multiplied itself: trades reached 98,440 rows describing 1,157
+  // settlements (85x), settlements 138x, fill_quality 212x. That is what made the shadow-band
+  // law cite "n=765" for a zone that holds 981 settlements, and what let a first sim pass report
+  // a +64c edge that did not exist. These checks do not trust the repair note - they open the
+  // database and count.
+  const sqlite3c = require('sqlite3');
+  const IDENT = [
+    ['trades', "market_id || '|' || side || '|' || COALESCE(exit_timestamp, opened)"],
+    ['settlements', "market_id || '|' || side || '|' || COALESCE(timestamp, '')"],
+    ['fill_quality', "market_id || '|' || side || '|' || COALESCE(timestamp, '')"],
+  ];
+  const dbc = new sqlite3c.Database(pathx.join(root, 'trading.db'), sqlite3c.OPEN_READONLY);
+  const dbAll = (sql) => new Promise((r) => dbc.all(sql, [], (e, x) => r(e ? [{ err: e.message }] : x)));
+  const idxx = await dbAll("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ux_%_identity'");
+  const idxNames = (idxx || []).map(x => x.name);
+  check('every write-heavy table carries a UNIQUE identity index',
+    IDENT.every(([t]) => idxNames.indexOf('ux_' + t + '_identity') !== -1),
+    idxNames.length ? idxNames.join(', ') : 'NONE - the tables can multiply again on the next restart');
+  const dupes = [];
+  for (const [t, key] of IDENT) {
+    const r = await dbAll('SELECT COUNT(*) rows, COUNT(DISTINCT ' + key + ') ident FROM ' + t);
+    if (r[0] && r[0].rows !== r[0].ident) dupes.push(t + ' ' + r[0].rows + ' rows vs ' + r[0].ident + ' identities');
+  }
+  check('one row per settled identity in every table (the repair holds)', dupes.length === 0,
+    dupes.length ? ('STILL DUPLICATED: ' + dupes.join(' | ')) : 'trades + settlements + fill_quality are exact');
+  dbc.close();
+  const srvWriters = (srvJson.match(/INSERT OR IGNORE INTO (trades|settlements|fill_quality)/g) || []).length;
+  const rawWriters = (srvJson.match(/INSERT INTO (trades|settlements|fill_quality)/g) || []).length;
+  check('every writer is idempotent (INSERT OR IGNORE)', rawWriters === 0 && srvWriters >= 6,
+    srvWriters + ' idempotent writers, ' + rawWriters + ' raw INSERTs left' +
+      (rawWriters ? ' - a raw INSERT will duplicate on the next boot' : ''));
+  check('the repair tool exists for the next operator', fsx.existsSync(pathx.join(root, 'tools', 'dedupe-db.js')),
+    fsx.existsSync(pathx.join(root, 'tools', 'dedupe-db.js')) ? 'tools/dedupe-db.js present (proves its key before deleting, backs up first)' : 'tools/dedupe-db.js missing');
   const cfgJson = fsx.readFileSync(pathx.join(root, 'config.json'), 'utf8');
   let cfgObj = null; try { cfgObj = JSON.parse(cfgJson); } catch (e) { }
   const lanesOpened = cfgObj ? Object.keys(cfgObj.lane_configs || {}).filter(k =>

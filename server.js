@@ -313,6 +313,32 @@ db.serialize(() => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_fill_quality_strategy ON fill_quality(strategy)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_fill_quality_time ON fill_quality(timestamp)`);
 
+  // ---------------------------------------------------------------------------------------
+  // UNIQUE IDENTITY GUARDS (2026-11-30). Every index above is NON-UNIQUE, and syncStateToDb()
+  // re-inserts the WHOLE history on every boot - so before this, each restart multiplied the
+  // tables. Measured on the live database: trades 98,440 rows describing 1,157 settlements
+  // (85x), settlements 138x, fill_quality 212x, with one settlement ("KXXRP15M-26NOV112245-45
+  // NO") written 272 times across 137 separate syncs. Nothing failed; the tables simply grew,
+  // and everything downstream - the shadow-band law, the calibration buckets, the vaccine -
+  // computed win rates on the inflated counts.
+  // The writers now use INSERT OR IGNORE, and THESE are what make that insert idempotent.
+  // On a database that still holds duplicates the CREATE throws, which is the correct
+  // behaviour: it says so loudly and points at the repair tool rather than staying silently
+  // broken.
+  const IDENTITY_KEYS = [
+    ['trades', "market_id || '|' || side || '|' || COALESCE(exit_timestamp, opened)"],
+    ['settlements', "market_id || '|' || side || '|' || COALESCE(timestamp, '')"],
+    ['fill_quality', "market_id || '|' || side || '|' || COALESCE(timestamp, '')"],
+  ];
+  for (const [tbl, key] of IDENTITY_KEYS) {
+    db.run('CREATE UNIQUE INDEX IF NOT EXISTS ux_' + tbl + '_identity ON ' + tbl + '(' + key + ')', (err) => {
+      if (!err) return;
+      console.error('[db] UNIQUE identity index MISSING on ' + tbl + ': ' + err.message);
+      console.error('[db] ' + tbl + ' still holds duplicate history - this is the 85x-212x ' +
+        're-insertion defect. Repair it with: node tools/dedupe-db.js --yes');
+    });
+  }
+
   // Webhook events log
   db.run(`CREATE TABLE IF NOT EXISTS webhook_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -417,7 +443,7 @@ function dbAll(sql, params) {
 // Persist trades to SQLite (in addition to JSON state)
 async function persistTrade(trade) {
   try {
-    await dbRun(`INSERT INTO trades (
+    await dbRun(`INSERT OR IGNORE INTO trades (
       market_id, title, side, strategy, entry_price, exit_price, quantity,
       cost_basis, proceeds, pnl, exit_reason, result, hold_seconds,
       exit_timestamp, opened, bid_at_entry, ask_at_entry, fill_quality,
@@ -473,7 +499,7 @@ async function removePosition(posId) {
 // Persist settlement
 async function persistSettlement(settlement) {
   try {
-    await dbRun(`INSERT INTO settlements (
+    await dbRun(`INSERT OR IGNORE INTO settlements (
       market_id, side, strategy, settled_price, kalshi_result,
       coinbase_spot_at_settlement, coinbase_spot_time, spot_product,
       entry_price, pnl, timestamp, spot_deviation
@@ -491,7 +517,7 @@ async function persistSettlement(settlement) {
 // Persist fill quality
 async function persistFillQuality(fq) {
   try {
-    await dbRun(`INSERT INTO fill_quality (
+    await dbRun(`INSERT OR IGNORE INTO fill_quality (
       market_id, side, strategy, entry_price, bid_at_entry, ask_at_entry,
       fill_quality, is_maker, timestamp
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -538,7 +564,7 @@ async function syncStateToDb() {
       await new Promise((resolve, reject) => {
         db.serialize(() => {
           db.run('BEGIN TRANSACTION');
-          const stmt = db.prepare(`INSERT INTO trades (
+          const stmt = db.prepare(`INSERT OR IGNORE INTO trades (
             market_id, title, side, strategy, entry_price, exit_price, quantity,
             cost_basis, proceeds, pnl, exit_reason, result, hold_seconds,
             exit_timestamp, opened, bid_at_entry, ask_at_entry, fill_quality,
@@ -612,7 +638,7 @@ async function syncStateToDb() {
       await new Promise((resolve, reject) => {
         db.serialize(() => {
           db.run('BEGIN TRANSACTION');
-          const stmt = db.prepare(`INSERT INTO settlements (
+          const stmt = db.prepare(`INSERT OR IGNORE INTO settlements (
             market_id, side, strategy, settled_price, kalshi_result,
             coinbase_spot_at_settlement, coinbase_spot_time, spot_product,
             entry_price, pnl, timestamp, spot_deviation
@@ -646,7 +672,7 @@ async function syncStateToDb() {
       await new Promise((resolve, reject) => {
         db.serialize(() => {
           db.run('BEGIN TRANSACTION');
-          const stmt = db.prepare(`INSERT INTO fill_quality (
+          const stmt = db.prepare(`INSERT OR IGNORE INTO fill_quality (
             market_id, side, strategy, entry_price, bid_at_entry, ask_at_entry,
             fill_quality, is_maker, timestamp
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);

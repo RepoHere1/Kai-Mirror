@@ -23,6 +23,11 @@ trading.db
 trading.db-journal
 trading.db-wal
 trading.db-shm
+# REPAIR BACKUPS (2026-11-30): tools/dedupe-db.js copies the database before it touches
+# anything, which is correct - but the first repair of an 85x-duplicated 98,440-row table
+# produced a 102 MB copy in the repo root, and it was NOT ignored. A backup that git tries to
+# commit is a second defect on top of the one being repaired.
+trading.db.dedupe-backup-*
 
 facts.db-journal
 

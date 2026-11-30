@@ -169,8 +169,15 @@ node tools/sim.js --min-n 40 --boot 10000 --top 25      # writes tools/sim_resul
 * **The simulator is only as honest as its dedupe.** Watch the header. If the duplication factor
   ever stops looking like 84×, the table was cleaned or re-broken and comparisons against older
   runs are invalid.
-* **The duplicated `trades` table is itself the bigger defect.** 97k rows describing 1,158
-  settlements is why the calibration buckets, the shadow band law and the vaccine were all
-  computing win rates on inflated counts — everything downstream of that table inherited the
-  inflation. Repairing the table is worth more than any band, and it is the next real job.
+* **The duplicated tables are REPAIRED (2026-11-30, commit after this one).** `tools/dedupe-db.js`
+  proved the identity key on the data before deleting anything, backed up the 102 MB database,
+  then reduced `trades` **98,440 → 1,351** rows, `settlements` **137,834 → 1,328** and
+  `fill_quality` **138,414 → 785**, and installed a UNIQUE index on each identity so it cannot
+  recur. `trading.db` went from **102.1 MB to 7.3 MB**. The writer is fixed too - all six
+  `syncStateToDb()` inserts are now `INSERT OR IGNORE` - and the proof is the restart test:
+  before the repair every boot multiplied the history (that is how it reached 98,440 rows); after
+  it, a restart moved trades 1,352 → 1,353, i.e. one genuinely new trade and nothing else.
+  **The 0.50 NO cell the shadow-band law was refusing read `n=765, -2.90c/ct`; deduped it is
+  `n=981, +0.24c`-** - so the law was rejecting a zone that measures *break-even*, not a loss.
+  Re-run `tools/sim.js` after this repair: its numbers now come from a table that is honest.
 
