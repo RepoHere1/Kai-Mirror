@@ -119,6 +119,25 @@ function StakeTxt($row) {
   if ($null -eq $c -or $c -le 0) { return 'stake ?' }
   return ("stake `${0}" -f ('{0:0.00}' -f [Math]::Round($c, 2)))
 }
+# THE MONEY ON AN ENTRY (2026-11-30 operator: "in this kind of tape line put the $ amount loss
+# win in it so its easy to see"). A CLOSE line reports money that has already moved; an ENTER line
+# is a trade whose TWO outcomes are fixed the moment it opens, and neither was on the tape - the
+# operator had to multiply quantity by price in their head to see what was at stake. For a
+# contract bought at price p, quantity q: it returns q*(1-p) if it settles for the side and costs
+# q*p if it does not. Both are printed, so a line reads
+#     risk -$7.40 / win +$2.60
+# and there is nothing left to work out. Gross, before fees, because fees are not known per-row
+# at entry time and a made-up number would be worse than a stated one.
+function OutcomeTxt($row) {
+  $q = 0.0; $p = 0.0
+  try { $q = [double]$row.quantity; $p = [double]$row.entry_price } catch { }
+  if ($q -le 0 -or $p -le 0) { return 'risk ? / win ?' }
+  $risk = $null
+  if ($null -ne $row.cost) { try { $risk = [double]$row.cost } catch { $risk = $null } }
+  if ($null -eq $risk -or $risk -le 0) { $risk = $q * $p }
+  $win = $q - $risk            # qty*(1-price) exactly when cost == qty*price
+  return ("risk -`${0} / win +`${1}" -f ('{0:0.00}' -f $risk), ('{0:0.00}' -f $win))
+}
 function Line([string]$color, [string]$text) {
   Write-Host ("[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag) -NoNewline -ForegroundColor DarkGray
   Write-Host $text -ForegroundColor $color
@@ -171,7 +190,7 @@ while ($true) {
     foreach ($p in @($nb.open_rows)) {
       if (-not $knownOpen[$p.id]) {
         $knownOpen[$p.id] = $true
-        Line 'Yellow' ("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4))
+        Line 'Yellow' ("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}  {6}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4), (OutcomeTxt $p))
       }
     }
     # REPLAY GUARD (2026-11-29). A restart, a re-base, or a book moved between stores
@@ -263,7 +282,7 @@ while ($true) {
         $knownShadow[$sk] = $true
         if (-not $shadowSeeded) { continue }
         if ($e.kind -eq 'SHADOW_OPEN') {
-          Line 'DarkMagenta' ("SHADOW OPEN {0} {1} @{2} claimed={3} adj={4} [{5}]" -f $e.market_id, $e.side, $e.price, $e.claimed, $e.adjusted, $e.strategy)
+          Line 'DarkMagenta' ("SHADOW OPEN {0} {1} @{2} claimed={3} adj={4} {5} [{6}]" -f $e.market_id, $e.side, $e.price, $e.claimed, $e.adjusted, (OutcomeTxt ([pscustomobject]@{ quantity = 1; entry_price = $e.price; cost = $e.price })), $e.strategy)
         } else {
           # VERDICT FROM THE OUTCOME FIELD THAT ACTUALLY EXISTS (2026-11-29).
           # server.js emits `outcome: exit_price > 0` - a BOOLEAN. The old line tested

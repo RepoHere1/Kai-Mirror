@@ -371,6 +371,19 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('money always prints two decimals, and unknown only when unknown',
     /'\{0:0\.00\}' -f/.test(tapeSrc) && /is not \$0\.00/.test(tapeSrc),
     "money formatted 2dp; a missing result reads n/a, never a fake $0.00");
+  // (b5) THE MONEY ON AN ENTRY (operator: "in this kind of tape line put the $ amount loss win in
+  // it so its easy to see"). The ENTER line was the last single-trade line with no money on it -
+  // the operator had to multiply qty by price to see what was at stake. A CLOSE line reports money
+  // that already moved; an ENTER reports the two outcomes that are fixed at the moment it opens.
+  check('an entry states both outcomes in dollars',
+    /function OutcomeTxt/.test(tapeSrc) && /\(OutcomeTxt \$p\)/.test(tapeSrc) &&
+    /risk -`\$\{0\} \/ win \+`\$\{1\}/.test(tapeSrc),
+    /OutcomeTxt \$p/.test(tapeSrc) ? 'ENTER prints "risk -$X / win +$Y"' : 'the ENTER line has no money on it');
+  const tradeLines = tapeSrc.split(/\r?\n/).filter(l => /"(ENTER|CLOSE|LANE CLOSE|SHADOW) /.test(l) && /Line /.test(l));
+  const moneyless = tradeLines.filter(l => !/MoneyTxt|OutcomeTxt/.test(l));
+  check('no single-trade line is printed without its money', moneyless.length === 0,
+    moneyless.length ? ('money-less: ' + moneyless.map(l => l.trim().slice(0, 50)).join(' | '))
+      : tradeLines.length + ' trade lines, every one carrying dollars');
 
   // (b3) GREEN IS MONEY WON, RED IS MONEY LOST - ON OUTCOME LINES ONLY (operator
   // 2026-11-29: "make winning be green and losing be red and these hourly lines anything
