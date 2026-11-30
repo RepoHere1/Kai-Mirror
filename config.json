@@ -85,13 +85,14 @@
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",
     "_comment_20261130": "STEROIDS (operator: 'the thing is just sitting there dead doing no trading, give it steroids'). Every lane was pinned at max_price 0.72 in PERSISTED state while BAND_POLICY capped NO at 0.70, so all eight lanes were locked out of the 0.72-0.78 zone that the book's own settled rows measure as EV+ - they sat at entries=0 with ~50,000 skips each. max_price 0.78 = the measured cliff (0.78-0.80: win 75.0% vs 78.3% needed, EV-; 0.74-0.76: win 81.8% vs 74.7% needed, EV+). This file is merged OVER state.lane_configs at every boot, which is why the change belongs here and not only in the code defaults.",
-    "btc_updown": { "max_price": 0.78, "max_concurrent": 4 },
-    "eth_updown": { "max_price": 0.78, "max_concurrent": 4 },
-    "xrp_updown": { "max_price": 0.78, "max_concurrent": 5 },
-    "btc_1h_updown": { "max_price": 0.78, "max_concurrent": 4 },
-    "eth_1h_updown": { "max_price": 0.78, "max_concurrent": 4 },
-    "xrp_1h_updown": { "max_price": 0.78, "max_concurrent": 4 },
-    "hyperliquid_updown": { "max_price": 0.78, "max_concurrent": 4 },
-    "hyperliquid_1h_updown": { "max_price": 0.78, "max_concurrent": 4 }
+    "_comment_20261130b": "CORRECTED, and the correction matters more than the change. I first set min_price 0.40 from a simulator run against the `trades` table, which looked magnificent and was wrong: that table holds 97,491 settled rows across only 1,158 distinct markets (84x duplicated, duplication clustered on winners), and it claimed cheap NO at 0.44-0.52 paid +5.90c. Re-running on the `calibration` table - 4,363 deduped settlements, only 1.8x duplicated - the same rules pay +1.51c, and 0.50-0.54 is NEGATIVE (-1.23c). The clean sample puts the fat edge at NO 0.54-0.70: win rate 59-73% against prices of 0.55-0.68, i.e. +4.2 to +5.6c per contract. So the lane floor is 0.54, not 0.40 - high enough to skip the one negative band, low enough to reach the best one, which the old min_price 0.60 was cutting in half.",
+    "btc_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
+    "eth_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
+    "xrp_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 5 },
+    "btc_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
+    "eth_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
+    "xrp_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
+    "hyperliquid_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
+    "hyperliquid_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 }
   }
 }

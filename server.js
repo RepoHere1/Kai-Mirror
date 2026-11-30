@@ -4926,21 +4926,23 @@ function hourBoostMult() { return hourGoodUtc() ? 1.5 : 1; }
 // and hour laws still bind).
 // ---------------------------------------------------------------------------
 const BAND_POLICY = Object.freeze({
+  // THE HONEST BAND, from the CLEAN sample (2026-11-30, see SIM_FINDINGS.md section 6).
+  // I first derived this from the `trades` table and got a beautiful, wrong answer: it holds
+  // 97,491 settled rows across only 1,158 distinct markets (84x duplicated, duplication
+  // clustered on winners), and it claimed the money was in cheap NO at 0.44-0.52 for +5.90c.
+  // The `calibration` table is the clean one - 4,363 deduped settlements, 1.8x duplication -
+  // and it says something different. Deduped, one row per settled market, NO by 4c band:
+  //     0.38-0.42  n= 267  win 43.1%  vs 0.400  EV +3.10c     0.54-0.58  n=291  win 59.5%  vs 0.553  EV +4.18c
+  //     0.42-0.46  n= 570  win 47.4%  vs 0.438  EV +3.53c     0.58-0.62  n=267  win 64.4%  vs 0.595  EV +4.91c
+  //     0.46-0.50  n= 833  win 48.7%  vs 0.477  EV +1.05c     0.62-0.66  n=175  win 69.1%  vs 0.635  EV +5.62c
+  //     0.50-0.54  n= 459  win 50.1%  vs 0.513  EV -1.23c     0.66-0.70  n=236  win 72.9%  vs 0.678  EV +5.13c
+  //                                                           0.72-0.78  n= 81  win 77.8%  vs 0.752  EV +2.56c
+  // THE FAT EDGE IS 0.54-0.70: win rate 59-73% against prices of 0.55-0.68, i.e. the model
+  // beats the price by 4-6c. 0.50-0.54 is the ONLY negative band and the cheapest zone is
+  // erratic (0.38-0.42 wins 43.1% - a coin flip priced at 0.40). So the floor sits at 0.54,
+  // just above the single negative band, and the ceiling stays at 0.78.
   entry_floor: 0.50,
-  // NO CEILING 0.70 -> 0.78 (2026-11-30, operator: "the thing is just sitting there dead doing
-  // no trading, give it steroids"). WHY IT WAS DEAD: this line forbade EVERY lane and scanner
-  // booking from NO above 0.70, and the measured-positive zone is 0.72-0.78 - so the whole fleet
-  // was locked out of the only band that pays, while the single lane allowed in (lottery) was
-  // throttled to 4 fresh quotes a pass with a 6h per-rung cooldown. Result: 8 of 9 lanes at
-  // entries=0 with ~50,000 skips each, and the book producing one lane's worth of trades.
-  // 0.78 is not a guess: it is the measured cliff on this book's own settled rows (2c bands) -
-  //   0.72-0.74 win 73.7% vs 72.4% needed  EV+    0.78-0.80 win 75.0% vs 78.3% needed  EV-
-  //   0.74-0.76 win 81.8% vs 74.7% needed  EV+    0.80-0.82 win 75.0% vs 80.3% needed  EV-
-  //   0.76-0.78 win 81.3% vs 76.6% needed  EV+    0.86-0.88 win 66.7% vs 86.7% needed  EV-
-  // Above 0.78 the win rate stops rising while the price keeps going - negative in all four
-  // assets. So the ceiling moves to the cliff and stops there; 0.90+ stays hard-banned and the
-  // edge floors, hour law, shadow-band law and asset-window cap all still bind.
-  no: { min: 0.50, max: 0.78 },
+  no: { min: 0.54, max: 0.78 },
   yes: { min: 0.40, max: 0.60 },
   hard_ban_above: 0.90,
   asset_window_cap: 3,

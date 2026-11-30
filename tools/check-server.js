@@ -435,15 +435,40 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('the vaccine is warmed from the settled book at boot',
     /function warmCalibrationFromBook/.test(srvJson) && /CALIB\.init\(\)\s*\n?\s*\.then\(\(\)\s*=>\s*\{\s*warmCalibrationFromBook\(\)/.test(srvJson),
     /warmCalibrationFromBook/.test(srvJson) ? 'warm-from-book present and chained after init' : 'vaccine warm-up missing - the cold-gate deadlock returns');
-  check('the fleet NO ceiling is at the measured cliff, not below it',
-    /no:\s*\{\s*min:\s*0\.50,\s*max:\s*0\.78\s*\}/.test(srvJson),
-    /max:\s*0\.78\s*\}/.test(srvJson) ? 'BAND_POLICY.no.max = 0.78 (was 0.70, which locked the fleet out of the only paying band)' : 'NO ceiling not at 0.78');
+  check('the fleet NO band spans the measured-good zone and stops at the cliff',
+    /no:\s*\{\s*min:\s*0\.54,\s*max:\s*0\.78\s*\}/.test(srvJson),
+    /no:\s*\{\s*min:\s*0\.54/.test(srvJson)
+      ? 'BAND_POLICY.no = [0.54, 0.78] - clean sample: fat edge at 0.54-0.70, and 0.50-0.54 is the ONLY negative band'
+      : 'NO band is not [0.54, 0.78]');
+  // THE CORRECTION, PINNED (2026-11-30). My first answer came from the `trades` table and was
+  // beautiful and wrong: 97,491 settled rows across only 1,158 distinct markets (84x duplicated,
+  // duplication clustered on winners), claiming cheap NO at 0.44-0.52 paid +5.90c. On the clean
+  // `calibration` table (4,363 deduped settlements, 1.8x) the same rules pay +1.51c and
+  // 0.50-0.54 is negative. These checks fail if that mistake is ever re-applied.
+  check('the cheap zone was NOT opened on the dirty sample',
+    /entry_floor:\s*0\.50/.test(srvJson) && /edge_floor:\s*0\.04/.test(srvJson),
+    /entry_floor:\s*0\.40/.test(srvJson)
+      ? 'REGRESSED: floor 0.40 came from the 84x-duplicated trades table and pays +1.5c clean'
+      : 'entry_floor 0.50 / edge_floor 0.04 (the trades-table 0.40/0.05 reverted)');
+  check('the simulator exists and dedupes by default',
+    fsx.existsSync(pathx.join(root, 'tools', 'sim.js')) &&
+    /GROUP BY market_id, side/.test(fsx.readFileSync(pathx.join(root, 'tools', 'sim.js'), 'utf8')) &&
+    /NODEDUPE/.test(fsx.readFileSync(pathx.join(root, 'tools', 'sim.js'), 'utf8')),
+    'tools/sim.js present, dedupes to one row per settled market, --no-dedupe is opt-in');
+  check('the sim findings are written down for the next run',
+    fsx.existsSync(pathx.join(root, 'SIM_FINDINGS.md')) &&
+    /84/.test(fsx.readFileSync(pathx.join(root, 'SIM_FINDINGS.md'), 'utf8')),
+    fsx.existsSync(pathx.join(root, 'SIM_FINDINGS.md')) ? 'SIM_FINDINGS.md present (records the 84x duplication trap)' : 'SIM_FINDINGS.md missing');
   const cfgJson = fsx.readFileSync(pathx.join(root, 'config.json'), 'utf8');
   let cfgObj = null; try { cfgObj = JSON.parse(cfgJson); } catch (e) { }
   const lanesOpened = cfgObj ? Object.keys(cfgObj.lane_configs || {}).filter(k =>
     !k.startsWith('_') && Number((cfgObj.lane_configs[k] || {}).max_price) === 0.78) : [];
   check('every lane can reach the measured zone (config.json owns the boot merge)',
     lanesOpened.length >= 8, lanesOpened.length + ' lanes at max_price 0.78 in config.json');
+  const lanesFloored = cfgObj ? Object.keys(cfgObj.lane_configs || {}).filter(k =>
+    !k.startsWith('_') && Number((cfgObj.lane_configs[k] || {}).min_price) === 0.54) : [];
+  check('every lane can reach the measured-good zone (floor at 0.54, not 0.60)',
+    lanesFloored.length >= 8, lanesFloored.length + ' lanes at min_price 0.54 in config.json (0.60 was cutting the 0.54-0.60 half of the best band)');
   check('config.json runtime.lottery carries the doctrine (it overrides state at every boot)',
     !!cfgObj && Number((((cfgObj.runtime || {}).lottery) || {}).price_max) === 0.78,
     cfgObj ? 'config.json lottery price_max=' + (((cfgObj.runtime || {}).lottery) || {}).price_max
