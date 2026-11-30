@@ -59,14 +59,22 @@ function el(id) { if (!ELEMENTS.has(id)) ELEMENTS.set(id, makeEl(id)); return EL
 
 (async () => {
   const html = await fetch(BASE + PAGE).then(r => r.text());
-  const live = await fetch(BASE + '/api/live?book=dry').then(r => r.json());
+  // WHICH BOOK? ASK THE PAGE, NOT THE TEST (2026-11-30). This was hardcoded to book=dry, so run
+  // against the LIVE server it fetched a DRY payload - i.e. it validated the LIVE page against
+  // numbers that page would never receive, and reported all-pass while the operator was looking at
+  // markup defaults on screen. The page declares its own book in its own fetch call; use exactly that.
+  const bookMatch = html.match(/\/api\/live\?book=(\w+)/);
+  const BOOK = process.env.BOOK || (bookMatch ? bookMatch[1] : 'dry');
+  const live = await fetch(BASE + '/api/live?book=' + BOOK).then(r => r.json());
   const ledger = live.ledger || {};
   const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   const js = scripts.join('\n;\n');
   console.log('=== page-smoke ===');
+  console.log('page            : ' + PAGE + '  (book=' + BOOK + (bookMatch ? ', from the page' : ', assumed') + ')');
   console.log('html bytes      : ' + html.length);
   console.log('inline js bytes : ' + js.length + '  (' + scripts.length + ' block(s))');
   console.log('payload         : ' + (live.strategy_cards || []).length + ' cards, ledger trades ' + ledger.trades);
+  if (live.balance !== undefined) console.log('payload balance : ' + live.balance + '   running_count: ' + live.running_count);
 
   // ---- the stub context. Every id the page asks for exists, and remembers what it was told.
   const document = {
@@ -167,6 +175,61 @@ function el(id) { if (!ELEMENTS.has(id)) ELEMENTS.set(id, makeEl(id)); return EL
   const cert = el('c-certainty-trades').textContent;
   check('the certainty card is not the one left behind', cert !== dash && cert !== '',
     'c-certainty-trades = "' + cert + '"');
+
+  // ---- THE HEADLINE TILES (2026-11-30). The CARDS were checked and the TILES were not, which is
+  // how the operator ended up looking at "Kalshi balance -  · syncing…" while this test printed
+  // all-pass: the tile writers sit early inside paint(), so a throw above them leaves the markup
+  // defaults on screen while the cards - painted further down or by another call - still fill in.
+  // A tile is only asserted when the PAYLOAD CARRIES its field, so a genuine data gap is not
+  // reported as a broken page. Each tile's markup default is read OUT OF THE PAGE, not copied here.
+  const tileDefaults = {};
+  for (const m of html.matchAll(/<div class="s" id="(\w+)"[^>]*>([\s\S]*?)<\/div>/g)) {
+    tileDefaults[m[1]] = m[2].replace(/&middot;/g, '\u00b7').replace(/&hellip;/g, '\u2026')
+      .replace(/&mdash;/g, '\u2014').replace(/\s+/g, ' ').trim();
+  }
+  const expected = [];
+  const acct = (live.accounts && live.accounts[BOOK]) || live.accounts || {};
+  if (live.balance != null) expected.push('tBalance');
+  if (live.running_count != null) expected.push('tRunning');
+  if (live.kalshi_age_sec != null) expected.push('tBalanceAge');
+  if (acct && Object.keys(acct).length) expected.push('tLivePosNote', 'tExposureNote', 'tKalshiPnlNote');
+  const untouched = [];
+  for (const id of expected) {
+    const def = tileDefaults[id];
+    if (def === undefined) continue;                 // the page has no such tile - not a failure
+    const now = el(id).textContent;
+    if (now === '' || now === def) untouched.push(id + ' = "' + (now || '(empty)') + '"');
+  }
+  check('the headline tiles took the payload, not their markup defaults', untouched.length === 0,
+    untouched.length ? ('never written: ' + untouched.join(', ')) : expected.length + ' tile(s) written: ' + expected.join(', '));
+  // A DEFAULT MUST NOT LOOK LIKE DATA (2026-11-30). The LIVE page shipped markup defaults reading
+  // "9", "$0.00" and "up 244m" - plausible values - so a paint that never ran was indistinguishable
+  // from a loaded page, and the operator had no way to tell. Every default must be placeholder-shaped
+  // (an em dash or an ellipsis), never a number. This is the same lesson as the chart bug: a default
+  // and data must not look alike.
+  const suspicious = [];
+  for (const [id, def] of Object.entries(tileDefaults)) {
+    if (/\d/.test(def) && !/[\u2014\u2026]/.test(def)) suspicious.push(id + ' = "' + def + '"');
+  }
+  check('no tile default looks like real data', suspicious.length === 0,
+    suspicious.length ? ('plausible-looking defaults: ' + suspicious.join(', ')) : 'every tile default is a placeholder');
+  if (live.running_count != null) {
+    const shown = el('tRunning').textContent;
+    check('tRunning shows the payload\'s own count', shown === String(live.running_count),
+      'tile "' + shown + '" vs payload ' + live.running_count);
+  }
+  // DUMP=1 prints what the page would actually put on screen, so "what the browser shows" and "what
+  // the page renders" can be compared instead of argued about.
+  if (process.env.DUMP) {
+    console.log('\n---- what the page renders (DUMP=1) ----');
+    for (const id of ['tBalance', 'tBalanceAge', 'tLivePos', 'tLivePosNote', 'tExposure', 'tExposureNote',
+      'tKalshiPnl', 'tKalshiPnlNote', 'tAiSpend', 'tRunning', 'tRunningNote', 'tUptime']) {
+      const def = tileDefaults[id];
+      const now = el(id).textContent;
+      const mark = def !== undefined && now === def ? '  <-- STILL THE MARKUP DEFAULT' : '';
+      console.log('  ' + id.padEnd(16) + '= "' + now + '"' + (def !== undefined ? '   (markup: "' + def + '")' : '') + mark);
+    }
+  }
 
   // ---- the canvas stamps: a chart with no series stamp is a chart that drew nothing. Only asked
   //      of a page that HAS the series registry - an older twin is not broken for lacking it.

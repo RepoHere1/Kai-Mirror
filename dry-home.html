@@ -1675,6 +1675,26 @@ function paint(s) {
     const acctEq = $('acctEquity');
     if (acctEq) acctEq.textContent = money(s.balance == null ? 0 : s.balance);
   }
+  // DRY TILE TRUTH (2026-11-30). tLivePosNote and tExposureNote rendered EMPTY on this page: the
+  // block just above is gated on `!s.ledger`, and this payload ALWAYS carries a ledger, so its note
+  // writers were skipped every single time. The cards painted fine, so the page looked healthy - the
+  // two sub-lines under "DRY positions" and "DRY exposure" were simply blank. (tools/page-smoke.js
+  // now asserts the tiles took the payload, which is how this was caught; before that it only checked
+  // the cards.) The values come from the DRY account block - the authoritative paper book - and NOT
+  // from s.kalshi, which describes the live Kalshi account and has no business labelling a paper tile.
+  const dryAcct = (s.accounts && s.accounts.dry) || {};
+  if (dryAcct.open_positions != null || dryAcct.exposure != null) {
+    const openN = dryAcct.open_positions == null ? null : Number(dryAcct.open_positions);
+    set('tLivePos', openN == null ? '-' : openN);
+    set('tLivePosNote', (openN || 0) === 0
+      ? 'flat - no simulated positions open'
+      : (openN + ' open - simulated, no exchange order was ever sent'));
+    set('tExposure', money(dryAcct.exposure || 0));
+    set('tExposureNote', (openN || 0) === 0
+      ? 'paper mark-to-market - flat'
+      : 'paper mark-to-market - ' + money(dryAcct.exposure || 0) + ' across ' + openN + ' open');
+  }
+
 
   if (s.mode && s.mode.mode === 'dry' && !s.ledger) {
     set('tBalance', s.balance == null ? '-' : money(s.balance));
