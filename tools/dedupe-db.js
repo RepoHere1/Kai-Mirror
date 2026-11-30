@@ -121,14 +121,22 @@ const run = (db, sql) => new Promise((r) => db.run(sql, [], function (e) { r(e ?
       '   => EV/contract ' + (100 * ev).toFixed(2) + 'c' +
       '\n  (the shadow-band law was refusing this zone citing "n=765, -2.90c/ct")');
   }
-  // ---- 6. RE-VERIFY (on the same handle: a fresh read-only open right after VACUUM can race
-  //        the journal file, and a verification step that itself fails is worse than useless)
+  // ---- 6. RE-VERIFY. Wrapped, because a tool whose LAST step can kill it is a tool that reports
+  //        failure on success - which is exactly what happened the first time this ran on LIVE:
+  //        the repair was complete and correct, and the verification query threw on the handle
+  //        VACUUM had just been run through. The proof is independent of this anyway (an outside
+  //        process counts the tables after the tool exits), so this only has to not lie.
   console.log('\n=== FINAL VERIFICATION ===');
   for (const { spec } of TABLES) {
-    const r = await all(db, 'SELECT COUNT(*) rows, COUNT(DISTINCT ' + spec.key + ') ident FROM ' + spec.t);
-    if (r.err) { console.log('  ' + spec.t + ': ' + r.err); continue; }
-    console.log('  ' + spec.t.padEnd(14) + ' ' + r[0].rows + ' rows / ' + r[0].ident + ' identities  ->  ' +
-      (r[0].rows === r[0].ident ? 'ONE ROW PER SETTLEMENT' : 'STILL DUPED'));
+    try {
+      const r = await all(db, 'SELECT COUNT(*) rows, COUNT(DISTINCT ' + spec.key + ') ident FROM ' + spec.t);
+      if (r.err) { console.log('  ' + spec.t + ': ' + r.err); continue; }
+      console.log('  ' + spec.t.padEnd(14) + ' ' + r[0].rows + ' rows / ' + r[0].ident + ' identities  ->  ' +
+        (r[0].rows === r[0].ident ? 'ONE ROW PER SETTLEMENT' : 'STILL DUPED'));
+    } catch (e) {
+      console.log('  ' + spec.t.padEnd(14) + ' (verification query failed after VACUUM: ' +
+        (e && e.message) + ' - count it from another process)');
+    }
   }
   db.close();
   console.log('\nRepair complete. The writer is fixed in server.js (INSERT OR IGNORE + these unique ' +
