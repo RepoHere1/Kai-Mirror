@@ -424,6 +424,34 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
     'enabled=' + (lt2.state && lt2.state.enabled) + ' entries=' + (lt2.state && lt2.state.entries)
       + ' open=' + (lt2.state && lt2.state.open_now));
 
+  // ============ (f) STEROIDS / THE DEAD BOOK (2026-11-30) ============
+  // Operator: "the thing is just sitting there dead doing no trading, give it steroids."
+  // The cause was NOT the price band, which is where I looked first: it was the VACCINE. Every
+  // candidate died at "bucket cold (c:0 p:0 z:0) - market price only" (funnel: rungs 465 ->
+  // in_band 16 -> margin_ok 16 -> vaccine_ok 0), because CALIB's buckets are an in-memory Map
+  // fed only by recordOutcome() when a trade settles. Restart resets the gate to cold; a cold
+  // gate refuses everything; therefore nothing settles and nothing can warm it. A deadlock.
+  const srvJson = fsx.readFileSync(pathx.join(root, 'server.js'), 'utf8');
+  check('the vaccine is warmed from the settled book at boot',
+    /function warmCalibrationFromBook/.test(srvJson) && /CALIB\.init\(\)\s*\n?\s*\.then\(\(\)\s*=>\s*\{\s*warmCalibrationFromBook\(\)/.test(srvJson),
+    /warmCalibrationFromBook/.test(srvJson) ? 'warm-from-book present and chained after init' : 'vaccine warm-up missing - the cold-gate deadlock returns');
+  check('the fleet NO ceiling is at the measured cliff, not below it',
+    /no:\s*\{\s*min:\s*0\.50,\s*max:\s*0\.78\s*\}/.test(srvJson),
+    /max:\s*0\.78\s*\}/.test(srvJson) ? 'BAND_POLICY.no.max = 0.78 (was 0.70, which locked the fleet out of the only paying band)' : 'NO ceiling not at 0.78');
+  const cfgJson = fsx.readFileSync(pathx.join(root, 'config.json'), 'utf8');
+  let cfgObj = null; try { cfgObj = JSON.parse(cfgJson); } catch (e) { }
+  const lanesOpened = cfgObj ? Object.keys(cfgObj.lane_configs || {}).filter(k =>
+    !k.startsWith('_') && Number((cfgObj.lane_configs[k] || {}).max_price) === 0.78) : [];
+  check('every lane can reach the measured zone (config.json owns the boot merge)',
+    lanesOpened.length >= 8, lanesOpened.length + ' lanes at max_price 0.78 in config.json');
+  check('config.json runtime.lottery carries the doctrine (it overrides state at every boot)',
+    !!cfgObj && Number((((cfgObj.runtime || {}).lottery) || {}).price_max) === 0.78,
+    cfgObj ? 'config.json lottery price_max=' + (((cfgObj.runtime || {}).lottery) || {}).price_max
+      + ' (this file is merged OVER state.json at boot - a runtime edit alone silently reverts)' : 'config.json unreadable');
+  check('the re-verify funnel names which sub-gate refused a candidate',
+    /FUNNEL\.rv/.test(srvJson) && /none passed re-verify \(why: /.test(srvJson),
+    'silent continues replaced by a per-gate funnel');
+
   // ============ (d) SERIES BINDING (2026-11-30) ============
   // Operator: "your charts still show not whats going on in the script, revamp whatever
   // means you use to make html impossible to not be reporting script activities."

@@ -1158,7 +1158,57 @@ state.polywhaler = Object.assign({
   veto_usd: 25000, min_trades: 5, cache_ms: 300000, scan_interval_ms: 300000,
   last: null, last_at: null, source: null, error: null, raw_n: 0,
 }, state.polywhaler || {});
-CALIB.init().catch((e) => { console.error('[calibration] boot failed:', e.message); });
+// WARM THE VACCINE FROM THE BOOK THAT ALREADY EXISTS (2026-11-30).
+// Operator: "the thing is just sitting there dead doing no trading, give it steroids."
+// THE REAL CAUSE - found by reading the lane's own funnel instead of guessing at the config:
+//     rungs 465 -> in_band 16 -> z_ok 16 -> margin_ok 16 -> vaccine_ok 0
+// Every single candidate died at the vaccine with "bucket cold (c:0 p:0 z:0) - market price
+// only". CALIB's buckets are an IN-MEMORY Map, filled by recordOutcome() when a trade settles,
+// so a restart resets the gate to cold; with the gate refusing everything, nothing settles, so
+// nothing can ever warm it again. A deadlock - and the reason a book with 99 settled trades and
+// eight lanes at ~50,000 skips each sat there doing nothing while I looked at price bands.
+// The data needed to break it was already on disk. This replays the union book through the SAME
+// recordOutcome() the live settle path uses - one code path, no second opinion - so the vaccine
+// starts with the measurement it is supposed to gate on. It is a WARM-UP, NOT A BYPASS: the gate
+// still refuses whatever the evidence says is cold or negative, and it uses the same key
+// functions the gate reads with, so the buckets warmed here are exactly the buckets consulted.
+let calibrationWarmed = false;
+function warmCalibrationFromBook() {
+  if (calibrationWarmed) return 0;
+  calibrationWarmed = true;
+  try {
+    const rows = ledgerClosed();
+    let warmed = 0;
+    for (const t of rows) {
+      const price = Number(t.entry_price);
+      const claimed = Number(t.fair_at_entry);
+      const exit = Number(t.exit_price);
+      if (!Number.isFinite(price) || !Number.isFinite(claimed)) continue;
+      if (!Number.isFinite(exit)) continue;          // not a settled $1/$0 outcome
+      if (String(t.exit_reason || '') !== 'settled') continue;
+      CALIB.recordOutcome({
+        market_id: t.market_id, strategy: t.strategy,
+        side: String(t.side || 'NO').toUpperCase(),
+        claimed, price, outcome: exit > 0 ? 1 : 0,
+        pnl: t.pnl, sigma: t.sigma_per_sec, tau: t.hold_seconds,
+        strike: t.strike, ts: t.exit_timestamp,
+      });
+      warmed++;
+    }
+    const snap = CALIB.snapshot() || {};
+    const vg = snap.vaccine_gate || {};
+    console.log('[calibration] warmed from the settled book: ' + warmed + ' outcomes replayed from '
+      + rows.length + ' settled rows; warm buckets now ' + (vg.warm_buckets != null ? vg.warm_buckets : '?'));
+    try { log('calibration', { action: 'warm_from_book', settled_rows: rows.length, replayed: warmed, warm_buckets: vg.warm_buckets != null ? vg.warm_buckets : null }); } catch (e) { }
+    return warmed;
+  } catch (e) {
+    console.error('[calibration] warm-from-book failed: ' + (e && e.message));
+    return 0;
+  }
+}
+CALIB.init()
+  .then(() => { warmCalibrationFromBook(); })
+  .catch((e) => { console.error('[calibration] boot failed:', e.message); });
 
 // ALPHA GATE (Mirror port 2026-11-07): same measured-verdict engine as LIVE.
 // In the Mirror it runs in REPORT-CLAMP mode: dry is the proof ground, so a
@@ -4877,7 +4927,20 @@ function hourBoostMult() { return hourGoodUtc() ? 1.5 : 1; }
 // ---------------------------------------------------------------------------
 const BAND_POLICY = Object.freeze({
   entry_floor: 0.50,
-  no: { min: 0.50, max: 0.70 },
+  // NO CEILING 0.70 -> 0.78 (2026-11-30, operator: "the thing is just sitting there dead doing
+  // no trading, give it steroids"). WHY IT WAS DEAD: this line forbade EVERY lane and scanner
+  // booking from NO above 0.70, and the measured-positive zone is 0.72-0.78 - so the whole fleet
+  // was locked out of the only band that pays, while the single lane allowed in (lottery) was
+  // throttled to 4 fresh quotes a pass with a 6h per-rung cooldown. Result: 8 of 9 lanes at
+  // entries=0 with ~50,000 skips each, and the book producing one lane's worth of trades.
+  // 0.78 is not a guess: it is the measured cliff on this book's own settled rows (2c bands) -
+  //   0.72-0.74 win 73.7% vs 72.4% needed  EV+    0.78-0.80 win 75.0% vs 78.3% needed  EV-
+  //   0.74-0.76 win 81.8% vs 74.7% needed  EV+    0.80-0.82 win 75.0% vs 80.3% needed  EV-
+  //   0.76-0.78 win 81.3% vs 76.6% needed  EV+    0.86-0.88 win 66.7% vs 86.7% needed  EV-
+  // Above 0.78 the win rate stops rising while the price keeps going - negative in all four
+  // assets. So the ceiling moves to the cliff and stops there; 0.90+ stays hard-banned and the
+  // edge floors, hour law, shadow-band law and asset-window cap all still bind.
+  no: { min: 0.50, max: 0.78 },
   yes: { min: 0.40, max: 0.60 },
   hard_ban_above: 0.90,
   asset_window_cap: 3,
@@ -5035,15 +5098,27 @@ const LOTTERY_DEFAULTS = {
   price_max: 0.78,
   min_margin: 0.02,          // p - price - fee must clear 2c
   vaccine_min_edge: 0.02,    // CALIB gate: adjusted - price must clear 2c
-  max_concurrent: 6,
-  cooldown_ms: 6 * 3600 * 1000,   // a refused rung is re-priced hours later, not minutes
+  max_concurrent: 12,        // STEROIDS 2026-11-30 was 6: this lane is one of the few allowed to work
+                             // the measured 0.72-0.78 zone, and holding twice as many rungs is the
+                             // cheapest volume available - the asset-window cap (3 per asset+window)
+                             // still bounds correlation.
+  cooldown_ms: 45 * 60 * 1000,    // STEROIDS 2026-11-30, was 6 HOURS. "A refused rung is
+                             // re-priced hours later, not minutes" was written when the lane had no
+                             // room to work; in practice it meant a rung that drifted back into the
+                             // band waited 6h to be seen again. 45 minutes keeps the anti-churn
+                             // intent (no re-pricing on every pass) while letting a moving market
+                             // be re-read.
   min_tau_sec: 120,          // 2min floor: 15m rungs only live ~15min, so a 10min
                              // floor would leave a 5min window
   max_tau_sec: 14 * 86400,   // never price beyond 2 weeks out
   max_feed_age_ms: 10000,    // distance trade, not a last-second race: 10s is fresh
   require_empirical: false,
   vol_multiplier: 1.8,       // certainty.js VOL_MULT pessimism, same doctrine
-  per_pass_quotes: 4,        // fresh-quote budget per pass
+  per_pass_quotes: 10,       // STEROIDS 2026-11-30, was 4. Four fresh quotes per pass is the real
+                             // entry throttle: the scan finds candidates and then cannot afford to
+                             // verify them - which is exactly what this lane's own last_skip said
+                             // ("3 candidates -> none passed re-verify"). The token-weighted pacer
+                             // still rations the reads, so this raises the ceiling, not the rate.
 };
 function lotteryCfg() {
   const cfg = Object.assign({}, LOTTERY_DEFAULTS, state.runtime.lottery || {});
@@ -5166,32 +5241,38 @@ async function runLotteryPass() {
     // basis on purpose (see quoteForTickerRest): a 5-sigma rung has no live
     // print tape, and the fetch we are about to trade against IS the book.
     const q = await quoteForTickerRest(c.ticker);
+    // EVERY SUB-GATE RECORDS ITS REFUSAL (2026-11-30). These used to be silent `continue`s, and
+    // that silence is why "none passed re-verify" cost me an hour of guessing at bands and
+    // cooldowns: the funnel could not say WHICH gate was eating the candidates. Now it can.
+    const rv = (why) => { FUNNEL.rv = FUNNEL.rv || {}; FUNNEL.rv[why] = (FUNNEL.rv[why] || 0) + 1; };
     if (!q || q.facts_ok === false) {
       // A facts refusal is a DATA failure, not a pricing verdict - do not
-      // burn the 6h cooldown on it; the next pass retries.
+      // burn the 45min cooldown on it; the next pass retries.
       delete tried[c.ticker];
+      rv('facts refused (data, will retry)');
       skipWhy = 'facts refused at order time (will retry next pass)';
       continue;
     }
-    if (q.result || q.status === 'finalized') continue;
+    if (q.result || q.status === 'finalized') { rv('already finalized'); continue; }
     const price = q.no_ask;
-    if (price == null || !(price >= cfg.price_min) || !(price <= cfg.price_max)) continue;
+    if (price == null) { rv('no ask'); continue; }
+    if (!(price >= cfg.price_min) || !(price <= cfg.price_max)) { rv('ask ' + price + ' outside ' + cfg.price_min + '-' + cfg.price_max); continue; }
     const tau = (new Date(q.close_time).getTime() - Date.now()) / 1000;
-    if (tau < cfg.min_tau_sec || tau > cfg.max_tau_sec) continue;
+    if (tau < cfg.min_tau_sec || tau > cfg.max_tau_sec) { rv('tau ' + Math.round(tau) + 's outside window'); continue; }
     const cp = certainty.certaintyProbability({
       spot: c.spot, strike: q.strike, tauSec: tau, perSecVol: c.perSec,
       volMultiplier: cfg.vol_multiplier, basisPct: certainty.BASIS_PCT,
       points: spot[c.asset] ? spot[c.asset].points : null,
       settleWindowSec: certainty.SETTLE_WINDOW_SEC,
     });
-    if (cp.pYes == null || !(cp.z <= -cfg.min_z)) continue;
+    if (cp.pYes == null || !(cp.z <= -cfg.min_z)) { rv('z ' + (cp.z == null ? 'null' : Number(cp.z).toFixed(2)) + ' not <= -' + cfg.min_z); continue; }
     const prob = cp.pNo;
     const fee = certainty.feePerContract(price, certainty.FEE_RATE);
     const margin = Number((prob - price - fee).toFixed(4));
-    if (margin < cfg.min_margin) continue;
+    if (margin < cfg.min_margin) { rv('margin ' + margin + ' < ' + cfg.min_margin); continue; }
     // Vaccine re-check at the moment of the order (the zone the ledger supports).
     const cal2 = CALIB.gate({ ticker: c.ticker, side: 'NO', strategy: c.gateStrategy, claimed: prob, price: Number(price), minEdge: cfg.vaccine_min_edge });
-    if (!cal2.ok) { skipWhy = 'vaccine refused: ' + (cal2.reason || 'edge below realized'); continue; }
+    if (!cal2.ok) { rv('vaccine: ' + String(cal2.reason || 'edge below realized').slice(0, 40)); skipWhy = 'vaccine refused: ' + (cal2.reason || 'edge below realized'); continue; }
     // SIZE (2026-11-28): a % of the CLOSED bankroll, not one contract, so a
     // high-win-rate rung pays real money. Bounded by certaintyOrderCap.
     const lotQty = Math.max(1, Math.floor(certaintyOrderCap() / Math.max(0.01, price)));
@@ -5210,7 +5291,9 @@ async function runLotteryPass() {
     }
   }
   st.last_skip = skipWhy || (cands.length
-    ? 'scan pass: ' + cands.length + ' candidate' + (cands.length > 1 ? 's' : '') + (booked ? ' -> ' + booked + ' booked' : ' -> none passed re-verify')
+    ? 'scan pass: ' + cands.length + ' candidate' + (cands.length > 1 ? 's' : '') + (booked
+      ? ' -> ' + booked + ' booked'
+      : ' -> none passed re-verify (why: ' + JSON.stringify(FUNNEL.rv || {}) + ')')
     : 'scan pass: no candidates in ' + cfg.price_min + '-' + cfg.price_max + ' NO (funnel ' + JSON.stringify(FUNNEL) + ')');
   // bound the in-memory tried map
   const tkeys = Object.keys(tried);
