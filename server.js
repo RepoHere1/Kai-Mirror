@@ -43,6 +43,7 @@ const paperRebaseMod = require('./paper_rebase');
 const calibrationMod = require('./calibration');
 const harvesterMod = require('./harvester');
 const certainty = require('./certainty');
+const rrBound = require('./rr_bound');
 const arbMod = require('./arb');
 const polywhaler = require('./polywhaler');
 const quote_stream = require('./quote_stream');
@@ -4954,7 +4955,14 @@ async function runCertaintyPass() {
     // Certainty qty/fee are sized as a PERCENT of the shared bankroll
     // (2026-11-27): 2.5% per order, floored at one contract and ceilinged at
     // 5%. cfg.max_qty is only an absolute sanity clamp now, not the sizer.
-    const certQty = Math.max(1, Math.min(cfg.max_qty, Math.floor(certaintyOrderCap() / Math.max(0.01, best.price))));
+    // DOWNSIDE BOUND (operator order 2026-11-30): "stake <= 3x the expected win" -
+    // a 0.916 entry reverts to ONE contract while cheap entries keep the 2.5%
+    // sizing. The algebra and the ledger that justified it are in rr_bound.js and
+    // tools/loss-anatomy.js (20 losses of qty 5 on *15M, each costing 5-11 wins).
+    const certQty = rrBound.boundedQty(best.price, certaintyOrderCap(), {
+      absoluteMax: cfg.max_qty,
+      maxRiskReward: (state.runtime && state.runtime.certainty && state.runtime.certainty.max_risk_reward),
+    });
     const certCost = Number((certQty * best.price).toFixed(2));
     const certOpenCost = book.positions
       .filter(p => (p.strategy === 'certainty' || p.strategy === 'sniper') && p.status === 'resting')
@@ -5382,7 +5390,13 @@ async function runLotteryPass() {
     if (!cal2.ok) { rv('vaccine: ' + String(cal2.reason || 'edge below realized').slice(0, 40)); skipWhy = 'vaccine refused: ' + (cal2.reason || 'edge below realized'); continue; }
     // SIZE (2026-11-28): a % of the CLOSED bankroll, not one contract, so a
     // high-win-rate rung pays real money. Bounded by certaintyOrderCap.
-    const lotQty = Math.max(1, Math.floor(certaintyOrderCap() / Math.max(0.01, price)));
+    // DOWNSIDE BOUND (operator order 2026-11-30): the same 3:1 rule. This lane was
+    // re-pointed to a 0.72-0.78 band on 2026-11-28 (it used to buy NO at 0.95-0.985,
+    // a 20:1 shot whose losses averaged -$7.44 - the worst in the book), so above a
+    // 0.75 entry - the top of the current band - it now takes one contract.
+    const lotQty = rrBound.boundedQty(price, certaintyOrderCap(), {
+      maxRiskReward: (state.runtime && state.runtime.certainty && state.runtime.certainty.max_risk_reward),
+    });
     const res = createScannerEntry(c.ticker, price, lotQty, prob, margin, 0, null, null, 1, q.close_time, {
       strategy: 'lottery', side: 'NO', spot_product: c.asset,
       strike: q.strike, sigma: c.perSec, fee_entry_override: fee,
