@@ -351,6 +351,27 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('no tape line paints a loss white', badWhite.length === 0,
     badWhite.length ? ('white used for: ' + badWhite.map(l => l.trim()).join(' || ')) : whiteLines.length + ' white line(s), all banner or genuine-unknown');
 
+  // (b4) MONEY ON EVERY TRADE (2026-11-30 operator: "add the $ amount won lost so its obvious to
+  // see meaning the single trades win loss $amount"). The number WAS on these lines already, as
+  // `pnl=2.28` buried in "in=0.77 out=1 qty=10 pnl=2.28" - it did not read as money and it did
+  // not read as a verdict, so the operator had to do arithmetic to see whether a line was a win
+  // or a loss and for how much. Every settled trade must now state WON/LOST, the dollar amount,
+  // and the stake it was risking.
+  check('every trade line states WON/LOST with a dollar amount',
+    /function MoneyTxt/.test(tapeSrc) && /function StakeTxt/.test(tapeSrc) &&
+    /\(MoneyTxt \$t\.pnl\)/.test(tapeSrc) && /\(StakeTxt \$t\)/.test(tapeSrc) &&
+    /\(MoneyTxt \$e\.pnl \$true\)/.test(tapeSrc),
+    'MoneyTxt + StakeTxt wired into the book, lane and shadow lines');
+  const barePnl = tapeSrc.split(/\r?\n/).filter(l => /Line \$col \("/.test(l) && /pnl=\{/.test(l));
+  check('no trade line went back to a bare pnl=<number>', barePnl.length === 0,
+    barePnl.length ? ('bare pnl on: ' + barePnl.map(l => l.trim().slice(0, 60)).join(' | ')) : 'all trade lines carry money text');
+  check("a shadow's money is per contract and says so",
+    /MoneyTxt \$e\.pnl \$true/.test(tapeSrc) && /1 ctr, stake/.test(tapeSrc),
+    /1 ctr, stake/.test(tapeSrc) ? 'shadow shows per-contract money + its stake' : 'shadow money not per contract');
+  check('money always prints two decimals, and unknown only when unknown',
+    /'\{0:0\.00\}' -f/.test(tapeSrc) && /is not \$0\.00/.test(tapeSrc),
+    "money formatted 2dp; a missing result reads n/a, never a fake $0.00");
+
   // (b3) GREEN IS MONEY WON, RED IS MONEY LOST - ON OUTCOME LINES ONLY (operator
   // 2026-11-29: "make winning be green and losing be red and these hourly lines anything
   // else but those 2"). VACCINE, HARVEST and BACKTEST each went GREEN when healthy, which

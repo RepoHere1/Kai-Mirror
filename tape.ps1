@@ -86,6 +86,39 @@ function BalTxt($v) {
   if ($null -eq $v) { return '?' }
   return ([Math]::Round([double]$v, 2)).ToString()
 }
+# MONEY ON EVERY TRADE (2026-11-30 operator: "add the $ amount won lost so its obvious to see
+# meaning the single trades win loss $amount"). The figure was already on these lines as
+# `pnl=2.28`, but a bare number buried in "in=0.77 out=1 qty=10 pnl=2.28" does not read as
+# money and does not read as a verdict - the operator had to do the arithmetic to know whether
+# a line was a win or a loss and for how much. Every settled trade now states BOTH, and states
+# what it was risking:
+#     WON +$2.28  stake $7.70
+#     LOST -$8.25  stake $8.25
+#     FLAT $0.00  stake $7.60
+# A shadow is a one-contract observation, so its money is per contract and says so (/ct).
+function MoneyTxt($pnl, $perContract) {
+  $suffix = if ($perContract) { '/ct' } else { '' }
+  if ($null -eq $pnl) { return ("n/a{0}" -f $suffix) }   # no result recorded is not $0.00
+  $v = 0.0
+  try { $v = [double]$pnl } catch { return ("n/a{0}" -f $suffix) }
+  $amt = '{0:0.00}' -f [Math]::Round([Math]::Abs($v), 2)
+  if ($v -gt 0) { return ("WON +`${0}{1}" -f $amt, $suffix) }
+  if ($v -lt 0) { return ("LOST -`${0}{1}" -f $amt, $suffix) }
+  return ("FLAT `${0}{1}" -f $amt, $suffix)
+}
+# The stake is the dollars actually committed. The row's own `cost` is authoritative; the
+# fallback (qty x entry) is only for a row that lacks it, and '?' is printed rather than a
+# number when neither exists - a guessed stake would be exactly the kind of quiet lie this
+# tape has been cleaned of.
+function StakeTxt($row) {
+  $c = $null
+  if ($null -ne $row.cost) { try { $c = [double]$row.cost } catch { $c = $null } }
+  if ($null -eq $c -or $c -le 0) {
+    try { $c = [double]$row.quantity * [double]$row.entry_price } catch { $c = $null }
+  }
+  if ($null -eq $c -or $c -le 0) { return 'stake ?' }
+  return ("stake `${0}" -f ('{0:0.00}' -f [Math]::Round($c, 2)))
+}
 function Line([string]$color, [string]$text) {
   Write-Host ("[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag) -NoNewline -ForegroundColor DarkGray
   Write-Host $text -ForegroundColor $color
@@ -163,7 +196,7 @@ while ($true) {
         # make any loss be red instead"). This painted a FLAT close (+/-0.00) red as if
         # it were a loss; flat is now grey. Red is reserved for pnl < 0 across the tape.
         $col = if ([double]$t.pnl -gt 0) { 'Green' } elseif ([double]$t.pnl -lt 0) { 'Red' } else { 'DarkGray' }
-        Line $col ("CLOSE {0} in={1} out={2} qty={3} pnl={4} [{5}]  scanner free cash `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, $t.pnl, $t.exit_reason, (BalTxt $nb.book.balance))
+        Line $col ("CLOSE {0} in={1} out={2} qty={3} {4}  {5} [{6}]  scanner free cash `${7}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, (MoneyTxt $t.pnl), (StakeTxt $t), $t.exit_reason, (BalTxt $nb.book.balance))
       }
     }
 
@@ -209,7 +242,7 @@ while ($true) {
       if (-not $knownRT[$key]) {
         $knownRT[$key] = $true
         $col = if ([double]$t.pnl -gt 0) { 'Green' } elseif ([double]$t.pnl -lt 0) { 'Red' } else { 'DarkGray' }
-        Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} pnl={5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, $t.pnl, $t.exit_reason)
+        Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} qty={5} {6}  {7} [{8}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, $t.quantity, (MoneyTxt $t.pnl), (StakeTxt $t), $t.exit_reason)
       }
     }
     if ($rt.total_pnl -ne $null) { $lastLanePnl = [double]$rt.total_pnl }
@@ -254,8 +287,10 @@ while ($true) {
             if ([double]$e.pnl -gt 0) { $isWin = $true } elseif ([double]$e.pnl -lt 0) { $isLoss = $true }
           }
           $outTxt = if ($isWin) { 'WIN' } elseif ($isLoss) { 'LOSS' } else { 'SWEPT' }
-          $pnlTxt = if ($null -ne $e.pnl) { $e.pnl } else { 'n/a' }
-          $shadowTxt = "SHADOW {0} {1} {2} @{3} pnl={4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, $pnlTxt, $e.strategy
+          # The money, per contract - a shadow is a ONE-CONTRACT observation - and the stake with
+          # it, so "+$0.24/ct" is readable as the return on the $0.76 that was at risk rather than
+          # as a bare number.
+          $shadowTxt = "SHADOW {0} {1} {2} @{3} {4}  (1 ctr, stake `${3}) [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, (MoneyTxt $e.pnl $true), $e.strategy
           $scol = if ($isWin) { 'Green' } elseif ($isLoss) { 'Red' } else { 'White' }
           Line $scol $shadowTxt
         }
