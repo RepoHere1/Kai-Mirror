@@ -2370,21 +2370,31 @@ const SERIES = { series: {}, activity: [], missing_charts: [], empty_reasons: {}
 let seriesLoaded = false;
 
 async function loadSeries() {
+  // FETCH AND PAINT ARE NOW SEPARATE FAILURE MODES (2026-11-30). This used to be one try/catch
+  // around both, so a throw inside paintActivity - which called a helper that did not exist - was
+  // caught and reported as "series registry unreachable", and left seriesLoaded=false. That flag
+  // silences EVERY chart on the page while the page still looks alive, which is precisely the
+  // "charts do not work" report. A helper typo must not be able to disable the charts silently, so
+  // each painter now names itself in the visible feed if it fails.
+  let s = null;
   try {
-    const s = await fetch('/api/series').then(r => r.json());
-    SERIES.series = s.series || {};
-    SERIES.activity = s.activity || [];
-    SERIES.missing_charts = s.missing_charts || [];
-    SERIES.empty_reasons = s.empty_reasons || {};
-    SERIES.at = s.at; SERIES.seq = s.seq; SERIES.note = s.note || '';
-    seriesLoaded = true;
-    paintActivity();
-    drawSparks();
-    drawChart();
+    s = await fetch('/api/series').then(r => r.json());
   } catch (e) {
     seriesLoaded = false;
     const n = $('activityNote');
-    if (n) n.textContent = 'series registry unreachable: ' + e.message + ' - no chart on this page can be trusted right now';
+    if (n) n.textContent = 'series registry unreachable: ' + e.message;
+    note('series registry unreachable: ' + e.message);
+    return;
+  }
+  SERIES.series = s.series || {};
+  SERIES.activity = s.activity || [];
+  SERIES.missing_charts = s.missing_charts || [];
+  SERIES.empty_reasons = s.empty_reasons || {};
+  SERIES.at = s.at; SERIES.seq = s.seq; SERIES.note = s.note || '';
+  seriesLoaded = true;
+  const painters = [['paintActivity', paintActivity], ['drawSparks', drawSparks], ['drawChart', drawChart]];
+  for (const [label, fn] of painters) {
+    try { fn(); } catch (e) { note('PAINT FAILED in ' + label + ': ' + (e && e.message)); console.error(label, e); }
   }
 }
 function seriesForId(id) { return (SERIES.series || {})[id] || null; }
@@ -2838,7 +2848,7 @@ function paintActivity() {
   if (!wrap) return;
   const src = $('activitySource');
   if (src) src.textContent = 'source: /api/series \u00b7 seq ' + (SERIES.seq == null ? '?' : SERIES.seq)
-    + ' \u00b7 ' + (SERIES.at ? timeAgo(SERIES.at) : 'never');
+    + ' \u00b7 ' + (SERIES.at ? subAgo(SERIES.at) : 'never');
   const acts = SERIES.activity || [];
   const noteEl = $('activityNote');
   if (!acts.length) {
@@ -2902,7 +2912,7 @@ function paintBacktestRoster(roster) {
   if (src) {
     src.textContent = 'source: ' + (r.source || 'backtest_results.json')
       + (r.window_days ? (' \u00b7 ' + r.window_days + 'd window') : '')
-      + (r.generated_at ? (' \u00b7 run ' + timeAgo(r.generated_at)) : '');
+      + (r.generated_at ? (' \u00b7 run ' + subAgo(r.generated_at)) : '');
   }
   const list = r.strategies || [];
   const note = $('backtestNote');

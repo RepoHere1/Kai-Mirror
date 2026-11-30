@@ -628,6 +628,29 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('the strategy tally counts names its population, not just the card count',
     /strategy_accounting/.test(inlineJs) && /lanes/.test(inlineJs) && !/set\('tRunningNote', 'of ' \+ \(\(\(s\.strategy_cards/.test(inlineJs),
     'the tile reads strategy_accounting (lanes vs research) instead of the card array alone');
+
+  // ============ (i) THE PAGE ACTUALLY PAINTS (2026-11-30) ============
+  // Operator, for the hundredth time: "the charts yet again do not work." The cause was a call to
+  // `timeAgo()`, a helper that does not exist - it threw inside paintActivity, loadSeries() caught
+  // it and set seriesLoaded=false, and that flag silences every chart while the page still looks
+  // alive. Static checks cannot catch that: the script parses, the ids exist, the data is present.
+  // So this gate RUNS the page's own JavaScript against the live payload in a DOM stub and asserts
+  // the paint completes and the numbers land. It is the only check here that would have failed.
+  let smokeOut = '', smokeOk = false;
+  try {
+    smokeOut = require('child_process').execFileSync(process.execPath,
+      [pathx.join(root, 'tools', 'page-smoke.js')], { encoding: 'utf8', timeout: 60000 });
+    smokeOk = true;
+  } catch (e) {
+    smokeOut = String((e && (e.stdout || e.message)) || e).slice(0, 900);
+  }
+  const smokeLine = (smokeOut.split('\n').find(l => /================ page-smoke/.test(l)) || '').trim();
+  check('the page paints: its own JS runs and the numbers land', smokeOk,
+    smokeLine || smokeOut.split('\n').slice(-3).join(' | '));
+  const undefinedHelper = smokeOut.match(/ReferenceError: ([\w$]+) is not defined/);
+  check('no page helper is called without being defined', !undefinedHelper,
+    undefinedHelper ? ('UNDEFINED HELPER: ' + undefinedHelper[1] + ' - this is exactly how the charts broke')
+      : 'no ReferenceError in the paint pass');
   // Empty and unbound charts must still READ AS A CHART. The first binding pass hid the axes
   // and put its message in a Chart.js title, which clipped to a blank box in a 104px canvas -
   // the operator's "you killed the charts". The message is an overlay now.
