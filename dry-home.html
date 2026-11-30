@@ -15,7 +15,37 @@
 :root{
   --bg:#080b12; --panel:#0f1420; --panel2:#141b2a; --line:#1f2937; --line2:#2b3648;
   --fg:#e6edf6; --dim:#b8cce0; --faint:#5b6a80;
-  --up:#2ee6a8; --down:#a10000; --dry:#2ee6a8; --dry-bg:rgba(46,230,168,.20); --blue:#4d9fff; --amber:#ffb454; --violet:#a78bfa;
+  --up:#2ee6a8; --dry:#2ee6a8; --dry-bg:rgba(46,230,168,.20); --blue:#4d9fff; --violet:#a78bfa;
+  /* ==========================================================================================
+     RED, CALIBRATED FOR THIS MONITOR (2026-11-30). Same change as the LIVE dashboard, applied by
+     the same tool: tools/sa300-recal.js (run it with --check to verify, no arguments to apply).
+     Operator: "everything on live html that is told to be red or orange needs to be a more real
+     red not brownish, this monitor is a samsung syncmaster sa300 so adj colors to the defectivness
+     of this monitor."
+
+     --down was #a10000 (161,0,0) and --amber was #ffb454 (255,180,84): a near-black saturated red
+     and a pale amber. The SA300 is a budget TN panel with a narrow gamut and a warm cast, and those
+     are exactly the ranges it cannot render - the red primary runs out of gamut, green and blue pick
+     up panel leakage, and the hue slides toward ORANGE, which is what brown IS (a dark red with green
+     in it). Orange sat next to a weak red primary and read brown/tan. So on this screen "loss = dark
+     red" is the one choice guaranteed to come out brown.
+
+     WHAT FIXES IT IS LUMINANCE, NOT MORE SATURATION. A red that survives a warm TN panel is BRIGHT
+     with G and B kept LOW AND EQUAL, so the hue cannot drift toward orange:
+         --red  #ff2b2b   r=255 g=43 b=43    <- 2.4x the luminance of the old #a10000
+     Severity is now carried BY BRIGHTNESS rather than hue: a WARNING is --amber #ff4a3d, one step
+     brighter than a loss --red #ff2b2b. Brightness is the one axis this panel is reliable on.
+
+     NOT CHANGED, and do not "fix" these: --dry and --blood are GREEN, and that is DRY's identity -
+     the mirror is the safe twin, so its mode colour is the green. Only the loss and warning reds
+     moved. The GOLDS (#ffd700/#ffc700/#ffed4e/#ffdd00) are also untouched: high-luminance yellows
+     are the one hue range a warm panel renders faithfully, and they mean something else (mode
+     indicator, the animated ring, labels).
+     ========================================================================================== */
+  --red:#ff2b2b; --red-hot:#ff5252; --red-deep:#c81f1f;      /* real red, brighter red, deep fill */
+  --red-bg:rgba(255,43,43,.18); --red-glow:rgba(255,43,43,.32);
+  --down:#ff2b2b;    /* was #a10000 - the loss colour, and the biggest source of brown */
+  --amber:#ff4a3d;   /* was #ffb454 - warnings stay readable BY BRIGHTNESS, not by hue */
   --blood:#2ee6a8;  /* the DRY-mode green: button word + flag border */
   --r:14px; --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 8px 30px rgba(0,0,0,.45);
 }
@@ -175,8 +205,8 @@ body[data-mode="dry"] .brand .logo{border-color:rgba(77,159,255,.4);box-shadow:0
 /* ---------- bits ---------- */
 .pill{display:inline-flex;align-items:center;gap:5px;padding:2.5px 9px;border-radius:999px;font-size:10.5px;font-weight:620;letter-spacing:.02em}
 .pill.ok{background:rgba(46,230,168,.13);color:var(--up)}
-.pill.no{background:rgba(168,10,10,.13);color:var(--down)}
-.pill.warn{background:rgba(255,180,84,.14);color:var(--amber)}
+.pill.no{background:rgba(255,43,43,.13);color:var(--down)}
+.pill.warn{background:rgba(255,74,61,.14);color:var(--amber)}
 .pill.info{background:rgba(77,159,255,.13);color:var(--blue)}
 .dot{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px rgba(255,255,255,.05)}
 .pulse{animation:pl 2s ease-in-out infinite}
@@ -215,8 +245,8 @@ button{
   font-family:inherit;transition:.14s;white-space:nowrap;
 }
 button:hover{background:rgba(77,159,255,.26)}
-button.danger{background:rgba(168,10,10,.12);color:var(--down);border-color:rgba(168,10,10,.28)}
-button.danger:hover{background:rgba(168,10,10,.24)}
+button.danger{background:rgba(255,43,43,.12);color:var(--down);border-color:rgba(255,43,43,.28)}
+button.danger:hover{background:rgba(255,43,43,.24)}
 button:disabled{opacity:.45;cursor:not-allowed}
 input[type=text],input[type=number]{
   background:var(--bg);color:var(--fg);border:1px solid var(--line2);border-radius:8px;
@@ -237,7 +267,7 @@ pre{
 .steps li{margin-bottom:3px}
 .steps b{color:var(--fg);font-weight:620}
 .note-box{
-  background:rgba(255,180,84,.07);border:1px solid rgba(255,180,84,.22);
+  background:rgba(255,74,61,.07);border:1px solid rgba(255,74,61,.22);
   border-radius:10px;padding:10px 12px;font-size:11.5px;color:var(--dim);line-height:1.6;
 }
 .note-box b{color:var(--amber)}
@@ -2241,7 +2271,7 @@ function flashBanner(text, isLive) {
     document.body.appendChild(el);
   }
   el.textContent = text;
-  el.style.background = isLive ? '#a30808' : '#2ee6a8';
+  el.style.background = isLive ? '#ff2b2b' : '#2ee6a8';
   el.style.color = '#000';
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => { el.remove(); }, 6000);
@@ -2509,7 +2539,7 @@ function drawSeriesChart(canvasId, opts) {
 function moneyColour(v) {
   const n = Number(v);
   if (!isFinite(n)) return 'rgba(96,116,148,.75)';
-  return n > 0 ? '#2ee6a8' : (n < 0 ? '#a30808' : '#4d9fff');
+  return n > 0 ? '#2ee6a8' : (n < 0 ? '#ff2b2b' : '#4d9fff');
 }
 
 // --- equity chart, drawn from the SERVER'S SERIES REGISTRY (2026-11-30) ---
@@ -2600,7 +2630,7 @@ function paintMarket(md) {
     const rising = clean[clean.length - 1] >= clean[0];
     return rising
       ? { line: '#2ee6a8', fill: 'rgba(46,230,168,.12)' }
-      : { line: '#a10000', fill: 'rgba(255,45,32,.12)' };
+      : { line: '#ff2b2b', fill: 'rgba(255,45,32,.12)' };
   };
 
   const pts = within(spot.points, SPOT_WINDOW);
@@ -2724,7 +2754,7 @@ function paintAccount(a) {
   const curve = a.curve || { labels: [], pnl: [] };
   drawFeed('accountChart', curve.labels, [{
     label: "Today's P&L ($)", data: curve.pnl,
-    borderColor: (a.today && a.today.pnl > 0) ? '#2ee6a8' : ((a.today && a.today.pnl < 0) ? '#a30808' : '#4d9fff'),
+    borderColor: (a.today && a.today.pnl > 0) ? '#2ee6a8' : ((a.today && a.today.pnl < 0) ? '#ff2b2b' : '#4d9fff'),
     backgroundColor: 'rgba(46,230,168,.10)', tension: 0.3, fill: true, pointRadius: 2,
   }]);
 }
@@ -3447,8 +3477,8 @@ function renderMonitoringPanels(d) {
       data: { datasets: [{
         label: 'Edge at Entry vs Exit',
         data: (es && es.points ? es.points.map(p => ({ x: p[0], y: p[1] })) : []),
-        backgroundColor: 'rgba(255, 165, 0, 0.6)',
-        borderColor: 'rgba(255, 165, 0, 1)',
+        backgroundColor: 'rgba(255,43,43, 0.6)',
+        borderColor: 'rgba(255,43,43, 1)',
         pointRadius: 4
       }]},
       options: {
@@ -3551,8 +3581,8 @@ function renderMonitoringPanels(d) {
   st.textContent = '.monthbtn{height:100%;padding:0 13px;min-width:66px;border-radius:8px;background:rgba(255,255,255,.05);'
     + 'border:1px solid rgba(255,255,255,.12);cursor:pointer;color:#cfe3ff;font-weight:700;font-size:11.5px;'
     + 'display:flex;align-items:center;justify-content:center;gap:4px;transition:border-color .15s,background .15s}'
-    + '.monthbtn:hover{border-color:#FFA500}'
-    + '.monthbtn.open{background:rgba(255,165,0,.16);border-color:#FFA500;color:#ffd9a0}';
+    + '.monthbtn:hover{border-color:#ff2b2b}'
+    + '.monthbtn.open{background:rgba(255,43,43,.16);border-color:#ff2b2b;color:#ffb3b3}';
   document.head.appendChild(st);
 
   function toggle(M) {
@@ -3595,7 +3625,7 @@ function renderMonitoringPanels(d) {
       var yearTag = Object.keys(yr).length ? Object.keys(yr).sort().reverse()[0] : new Date().getFullYear();
       var title = M.m + ' ' + yearTag + ' trading book';
       if (!ts.length) {
-        panel.innerHTML = '<div style="padding:14px;border:1px solid rgba(255,165,0,.25);border-radius:10px;'
+        panel.innerHTML = '<div style="padding:14px;border:1px solid rgba(255,43,43,.25);border-radius:10px;'
           + 'background:rgba(13,22,36,.92);margin:8px 0;color:#cfe3ff;font-size:13px">'
           + '<b>' + title + '</b> &mdash; no closed trades this month.</div>';
         return;
@@ -3625,9 +3655,9 @@ function renderMonitoringPanels(d) {
           + '<b style="font-size:14px;color:' + (cls || '#e8f1ff') + '">' + v + '</b>'
           + '<div style="font-size:10px;color:#8494ab;margin-top:2px">' + l + '</div></div>';
       }
-      var html = '<div style="border:1px solid rgba(255,165,0,.25);border-radius:10px;background:rgba(13,22,36,.92);padding:14px;margin:8px 0">'
+      var html = '<div style="border:1px solid rgba(255,43,43,.25);border-radius:10px;background:rgba(13,22,36,.92);padding:14px;margin:8px 0">'
         + '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">'
-        + '<b style="font-size:15px;color:#ffd9a0">' + M.icon + ' ' + title + '</b>'
+        + '<b style="font-size:15px;color:#ffb3b3">' + M.icon + ' ' + title + '</b>'
         + '<span style="font-size:12px;color:#8494ab">' + ts.length + ' closed trades</span></div>'
         + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:7px;margin-bottom:12px">'
         + statCell('net p&l', fmt(net), net >= 0 ? '#2ee6a8' : '#ff6b6b')
