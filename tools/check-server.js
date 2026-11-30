@@ -386,6 +386,69 @@ const n2 = v => Number((Number(v) || 0).toFixed(2));
   check('WIN RATE 1 doctrine values are unchanged', drifted.length === 0,
     drifted.length ? ('DRIFTED: ' + drifted.join(', ') + ' - see WIN_RATE_1.md before changing') : pinned.length + ' engine thresholds pinned');
 
+  // ============ (d) SERIES BINDING (2026-11-30) ============
+  // Operator: "your charts still show not whats going on in the script, revamp whatever
+  // means you use to make html impossible to not be reporting script activities."
+  // The mechanism: /api/series issues every chart series out of the server's own state, and
+  // the page may only render what it issued. These checks make the two failures the operator
+  // actually saw impossible - a chart whose curve is not the script's, and a strategy the
+  // script traded that the page cannot show at all.
+  const ser = (await j('/api/series')).d;
+  const serIds = Object.keys(ser.series || {});
+  check('the series registry answers with a series per declared chart',
+    serIds.length > 0 && (ser.canvas_ids || []).every(id => serIds.indexOf(id) !== -1),
+    serIds.length + ' series, ' + (ser.canvas_ids || []).length + ' declared canvases');
+  // DIGEST INTEGRITY: recompute every digest from the values that were actually sent. A
+  // registry that cannot reproduce its own digests proves nothing, and the page stamps these
+  // onto the canvas as its claim about what is drawn.
+  const digester = require('crypto');
+  const badDigest = serIds.filter(id => {
+    const s2 = ser.series[id];
+    const pts2 = (s2.points || []).map(p => p.join(':')).join(';');
+    const want = 'sha1:' + digester.createHash('sha1')
+      .update((s2.labels || []).join('\u0001') + '|' + (s2.values || []).join(',') + '|' + pts2)
+      .digest('hex').slice(0, 16);
+    return s2.digest !== want;
+  });
+  check('every series digest reproduces from its own values', badDigest.length === 0,
+    badDigest.length ? ('bad digest: ' + badDigest.join(', ')) : serIds.length + ' digests verified');
+  // COVERAGE - the defect the operator found: the book's entire profit sat in a strategy
+  // with no chart. Every settled strategy must have a card series AND an activity-row series.
+  const acts = ser.activity || [];
+  const uncovered = acts.filter(a => serIds.indexOf('spark-' + a.strategy) === -1 ||
+    serIds.indexOf('spark-act-' + a.strategy) === -1).map(a => a.strategy);
+  check('every strategy the script has settled has a chart series', uncovered.length === 0,
+    uncovered.length ? ('no series for: ' + uncovered.join(', ')) : acts.length + ' settled strategies charted');
+  check('the script has settled strategies to chart', acts.length > 0,
+    acts.map(a => a.strategy + '=' + a.trades + 't/' + a.pnl).join(', '));
+  // EVERY CANVAS IN THE MARKUP MUST BE BOUND - either to a fixed registry series or through a
+  // declared TEMPLATE (a canvas that renders whichever series is open, like the strategy
+  // detail panel). A canvas that is neither is exactly where a fabricated curve would live.
+  const canvasIds = [...html.matchAll(/<canvas[^>]*\sid="([\w-]+)"/g)].map(m => m[1]);
+  const templates = ser.templates || {};
+  const unknownCanvas = canvasIds.filter(id => serIds.indexOf(id) === -1 && !templates[id]);
+  check('every canvas in the markup is bound to a server series or a declared template',
+    unknownCanvas.length === 0,
+    unknownCanvas.length ? ('no series for: ' + unknownCanvas.join(', '))
+      : canvasIds.length + ' canvases (' + Object.keys(templates).length + ' template-bound)');
+  const badTemplate = Object.keys(templates).filter(k => String(templates[k].renders || '').indexOf('spark-') !== 0);
+  check('every template canvas renders a real registry series pattern', badTemplate.length === 0,
+    badTemplate.length ? ('bad template: ' + badTemplate.join(', ')) : Object.keys(templates).join(', ') + ' renders spark-<strategy>');
+  // THE PAGE MAY NOT DERIVE A SERIES. These are the exact patterns that produced the lying
+  // charts, so their return fails loudly instead of regressing quietly.
+  const derived = [
+    [/c\.equity\s*&&\s*c\.equity\.pnl/, 'the per-lane book used as a card curve (8 cards drew flat $0)'],
+    [/labels:\s*flat\s*\?\s*\['start',\s*'now'\]/, 'a fabricated flat line standing in for no data'],
+    [/data:\s*flat\s*\?\s*\[0,\s*0\]/, 'a fabricated $0 series for an empty chart'],
+    [/kpts\.map\(p\s*=>\s*p\.target\)/, "the current strike back-projected over history as the target line"],
+  ].filter(([re5]) => re5.test(inlineJs)).map(([, label]) => label);
+  check('the page does not build a series of its own', derived.length === 0,
+    derived.length ? ('still deriving: ' + derived.join(' | ')) : 'every curve comes from the registry');
+  const boundTokens = ['seriesForId(', 'stampSeries(', 'el.dataset.digest', 'activityRows', 'missing_charts', '/api/series'];
+  const unb = boundTokens.filter(t => inlineJs.indexOf(t) === -1);
+  check('the page binds and stamps what it draws, and reports what it cannot show',
+    unb.length === 0, unb.length ? ('missing: ' + unb.join(', ')) : 'stamp + coverage wiring present');
+
   console.log('\n================ ' + pass + ' passed, ' + fail + ' failed ================');
   if (fail) console.log('failures: ' + failures.join(', '));
   process.exit(fail ? 1 : 0);

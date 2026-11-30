@@ -757,10 +757,23 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
           </div>
       </div>
     </div>
-    <p style="color:var(--faint);font-size:11.5px;margin-top:10px">
-      Curves are rebuilt from <code>trade_logs</code>, so a strategy keeps its history across restarts and deploys.
-      Cards show the <b>DRY</b> book only.
-    </p>
+    <!-- ============ RECORDED ACTIVITY - built from the server's own enumeration ============ -->
+    <!-- (2026-11-30) Operator: "make html impossible to not be reporting script activities."
+         The cards above are a HAND-WRITTEN list of per-asset lanes, and every lane book is
+         EMPTY, so 8 of their 9 curves drew a flat $0 line while the script traded: strategy
+         `lottery` (77 settled rows, +$23.06 - the entire profit of this book) had no card
+         and no chart AT ALL, and neither did `sniper`. The list below is not typed here: it
+         is rendered from /api/series, which enumerates the strategies the server has
+         actually settled from its own rows. A strategy cannot be omitted from it, because
+         the page never decides what belongs in it. -->
+    <div id="activityPanel" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+        <b style="font-size:13px">Recorded activity &mdash; every strategy the script has settled</b>
+        <span class="mono" id="activitySource" style="color:var(--faint);font-size:11px">source: /api/series &middot; loading&hellip;</span>
+      </div>
+      <div id="activityRows" style="margin-top:10px"></div>
+      <div class="mono" id="activityNote" style="color:var(--faint);font-size:11px;margin-top:8px">&mdash;</div>
+    </div>
   </div>
 </div>
 
@@ -1306,6 +1319,9 @@ es.addEventListener('snapshot', () => { refresh(); });
 // move the instant a settlement is booked - no snapshot poll, no recompute.
 es.addEventListener('ledger', e => {
   try { paintLedger(JSON.parse(e.data)); } catch (_) { }
+  // Charts redraw from the SERVER's series on every settlement (2026-11-30): the page no
+  // longer derives a curve from the event, it re-reads the registry the server issued.
+  loadSeries();
 });
   let _sr = 0;
   function streamRefresh() { const now = Date.now(); if (now - _sr < 2000) return; _sr = now; safeRun(refreshFeeds, 'sse-feed'); if (typeof refresh === 'function') try { refresh(); } catch (e) { } }
@@ -1719,7 +1735,10 @@ function paintStrategyPerformance(cards) {
   }
   body.innerHTML = cards.map(function (c) {
     if (!c.trades || c.trades === 0) return '';
-    var pnlArr = (c.equity && c.equity.pnl) || [];
+    // Best/worst read the registry series the card draws (2026-11-30), not the lane's own
+    // book: the card and this table must be the same curve, or one of them is wrong.
+    var ps = seriesForId('spark-' + c.name);
+    var pnlArr = (ps && ps.values) || [];
     var best = pnlArr.length ? Math.max.apply(null, pnlArr) : 0;
     var worst = pnlArr.length ? Math.min.apply(null, pnlArr) : 0;
     var pnl = c.realized || 0;
@@ -1815,6 +1834,9 @@ async function refresh() {
   try {
     LIVE = await fetch('/api/live?book=dry').then(r => r.json());
     paint(LIVE);;
+    // The series registry is fetched BEFORE the charts are redrawn, so every chart on this
+    // page is drawn from a server-issued series or not at all (2026-11-30).
+    await loadSeries();
     drawChart();
     // Keep an open detail view current without yanking the page around.
     if (openName) openStrategy(openName, true);
@@ -2292,35 +2314,166 @@ async function loadLogs() {
   }
 }
 
-// --- equity chart, drawn from server-rendered data ---
+// ===========================================================================
+// SERIES BINDING (2026-11-30) - the anti-lie mechanism for every chart
+// ===========================================================================
+// Operator: "your charts still show not whats going on in the script, revamp whatever
+// means you use to make html impossible to not be reporting script activities."
+//
+// THE RULE THIS ENFORCES: THIS PAGE MAY NOT MAKE UP A CURVE. Every line it draws comes
+// from /api/series, which issues each series out of the server's own state along with
+//   source - the exact internal expression it came from, so a reader can check it
+//   seq/at - the ledger sequence and time it was taken
+//   digest - sha1 of its own values, stamped onto the canvas at draw time
+// A canvas therefore carries, in the DOM, what it is showing and where that came from.
+// And when the server issues no series, or issues an empty one, the chart is NOT drawn
+// as a flat zero line - that was the old lie, where "no data yet" and "flat at zero"
+// looked identical. It says what is missing and where the activity actually is.
+const SERIES = { series: {}, activity: [], missing_charts: [], empty_reasons: {}, at: null, seq: null, note: '' };
+let seriesLoaded = false;
+
+async function loadSeries() {
+  try {
+    const s = await fetch('/api/series').then(r => r.json());
+    SERIES.series = s.series || {};
+    SERIES.activity = s.activity || [];
+    SERIES.missing_charts = s.missing_charts || [];
+    SERIES.empty_reasons = s.empty_reasons || {};
+    SERIES.at = s.at; SERIES.seq = s.seq; SERIES.note = s.note || '';
+    seriesLoaded = true;
+    paintActivity();
+    drawSparks();
+    drawChart();
+  } catch (e) {
+    seriesLoaded = false;
+    const n = $('activityNote');
+    if (n) n.textContent = 'series registry unreachable: ' + e.message + ' - no chart on this page can be trusted right now';
+  }
+}
+function seriesForId(id) { return (SERIES.series || {})[id] || null; }
+
+// The canvas carries the proof of what it shows.
+function stampSeries(el, s) {
+  if (!el) return null;
+  el.dataset.series = s ? s.id : '';
+  el.dataset.source = s ? s.source : 'none';
+  el.dataset.seq = SERIES.seq == null ? '' : String(SERIES.seq);
+  el.dataset.digest = s ? s.digest : '';
+  return s || null;
+}
+function emptyOpts(text) {
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    plugins: {
+      legend: { display: false },
+      title: { display: true, text: text, color: '#8a97a8', font: { size: 11 }, padding: { top: 34, bottom: 0 } },
+    },
+    scales: { x: { display: false }, y: { display: false } },
+  };
+}
+function seriesOpts(s, o) {
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    plugins: {
+      legend: { display: !!o.legend, labels: { color: '#e6edf6', boxWidth: 10 } },
+      tooltip: { callbacks: { title: it => it[0].label, label: it => '$' + it.parsed.y } },
+      title: o.title === false ? { display: false } : {
+        display: true,
+        text: (o.titleText || (s.n + ' settled \u00b7 source: ' + s.source)).slice(0, 110),
+        color: '#5b6a80', font: { size: 10 }, padding: { top: 2, bottom: 0 },
+      },
+    },
+    scales: {
+      x: { display: o.axes !== false, ticks: { color: '#5b6a80', maxTicksLimit: 7 }, grid: { color: 'rgba(255,255,255,.04)' } },
+      y: { display: o.axes !== false, ticks: { color: '#5b6a80' }, grid: { color: 'rgba(255,255,255,.04)' } },
+    },
+  };
+}
+// ONE renderer for every chart on the page. It looks up the series the SERVER issued for
+// that canvas id, stamps the canvas with it, and draws. It never computes a series.
+function drawSeriesChart(canvasId, opts) {
+  if (typeof Chart === 'undefined') return;
+  if (!seriesLoaded) return;            // do not draw a guess while the registry loads
+  const ctx = $(canvasId);
+  if (!ctx) return;
+  const s = stampSeries(ctx, seriesForId(canvasId));
+  if (sparks[canvasId]) { sparks[canvasId].destroy(); delete sparks[canvasId]; }
+  const o = opts || {};
+  if (!s) {
+    sparks[canvasId] = new Chart(ctx, { type: 'line', data: { labels: ['NOT BOUND'], datasets: [] },
+      options: emptyOpts('NOT BOUND - the server issued no series for ' + canvasId) });
+    return;
+  }
+  if (s.empty) {
+    sparks[canvasId] = new Chart(ctx, { type: 'line', data: { labels: ['no data'], datasets: [] },
+      options: emptyOpts('no data - ' + s.source + ' \u00b7 ' + ((SERIES.empty_reasons || {})[s.id] || 'empty series')) });
+    return;
+  }
+  // A series may carry POINTS instead of labels/values (the edge-decay scatter). Either way
+  // the numbers are the server's, and the digest covers them (2026-11-30).
+  if (s.points && s.points.length) {
+    sparks[canvasId] = new Chart(ctx, {
+      type: 'scatter',
+      data: { datasets: [{
+        label: o.label || s.id,
+        data: s.points.map(p => ({ x: p[0], y: p[1] })),
+        borderColor: o.color || '#4d9fff', backgroundColor: 'rgba(77,159,255,.35)', pointRadius: 3,
+      }] },
+      options: seriesOpts(s, o),
+    });
+    return;
+  }
+  const datasets = [{
+    label: o.label || s.id, data: s.values,
+    borderColor: o.color || '#2ee6a8',
+    backgroundColor: o.fill || 'rgba(46,230,168,.08)',
+    tension: 0.3, fill: s.n >= 2, pointRadius: s.n === 1 ? 3 : 0, borderWidth: 1.5,
+  }].concat(o.extraDatasets || []);
+  sparks[canvasId] = new Chart(ctx, {
+    type: 'line',
+    data: { labels: s.labels, datasets },
+    options: seriesOpts(s, o),
+  });
+}
+// Colour by the money, and only by the money: green won, red lost, grey flat.
+function moneyColour(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return 'rgba(96,116,148,.75)';
+  return n > 0 ? '#2ee6a8' : (n < 0 ? '#a30808' : '#4d9fff');
+}
+
+// --- equity chart, drawn from the SERVER'S SERIES REGISTRY (2026-11-30) ---
 let chart;
 function drawChart() {
   if (typeof Chart === 'undefined') return;
   const ctx = $('pnlChart');
   if (!ctx) return;
-  if (typeof Chart === 'undefined') return;
   if (chart) chart.destroy();
-  const flat = !(EQUITY.pnl && EQUITY.pnl.length);
+  chart = null;
+  if (!seriesLoaded) return;                 // never draw a guess while the registry loads
+  const s = stampSeries(ctx, seriesForId('pnlChart'));
+  // NOT BOUND and EMPTY are now VISIBLE states. The old code drew a flat $0 line labelled
+  // "no closed trades yet", which looks exactly like a real book that has gone nowhere -
+  // the operator could not tell "no data" from "no profit".
+  if (!s || s.empty) {
+    chart = new Chart(ctx, { type: 'line', data: { labels: ['no data'], datasets: [] },
+      options: emptyOpts(!s ? 'NOT BOUND - the server issued no pnlChart series'
+        : ('no data - ' + s.source + ' \u00b7 ' + ((SERIES.empty_reasons || {})['pnlChart'] || ''))) });
+    return;
+  }
   chart = new Chart(ctx, {
     type: 'line',
     data: {
-      labels: flat ? ['no closed trades yet'] : EQUITY.labels,
+      labels: s.labels,
       datasets: [{
-        label: 'Cumulative P&L ($)',
-        data: flat ? [0] : EQUITY.pnl,
-        borderColor: '#2ee6a8',
+        label: 'Cumulative P&L ($) - ' + s.n + ' points, union ledger',
+        data: s.values,
+        borderColor: moneyColour(s.last),
         backgroundColor: 'rgba(46,230,168,.10)',
         tension: 0.3, fill: true, pointRadius: 2,
       }],
     },
-    options: {
-      responsive: true, maintainAspectRatio: false, animation: false,
-      plugins: { legend: { labels: { color: '#e6edf6', boxWidth: 10 } } },
-      scales: {
-        x: { ticks: { color: '#5b6a80', maxTicksLimit: 7 }, grid: { color: 'rgba(255,255,255,.04)' } },
-        y: { ticks: { color: '#5b6a80' }, grid: { color: 'rgba(255,255,255,.04)' } },
-      },
-    },
+    options: seriesOpts(s, { axes: true, legend: true, titleText: s.n + ' settlements \u00b7 ' + s.source }),
   });
 }
 
@@ -2390,10 +2543,13 @@ function paintMarket(md) {
     pill.textContent = spot.fresh ? 'dry' : (spot.price ? 'stale' : 'waiting');
   }
   const spotTrend = trend(pts.map(function (p) { return p.p; }));
-  drawFeed('spotChart', pts.map(p => hhmmss(p.t)), [{
-    label: 'BTC-USD spot - 1 day', borderColor: spotTrend.line, backgroundColor: spotTrend.fill,
-    data: pts.map(p => p.p), tension: 0.2, fill: true, pointRadius: 0, borderWidth: 2,
-  }]);
+  // DRAWN FROM THE SERVER'S SERIES (2026-11-30). The window filter and the values used to
+  // be re-derived here; now the registry issues the same tick ring the script settles
+  // shadows from, and this only renders it.
+  drawSeriesChart('spotChart', {
+    label: 'BTC-USD spot - 1 day', color: spotTrend.line, fill: spotTrend.fill,
+    titleText: 'the script tick ring, from the server series',
+  });
 
   const k = md.kalshi || {};
   const kpts = within(md.series || [], K15_WINDOW);
@@ -2437,28 +2593,21 @@ function paintMarket(md) {
     $('k15Detail').textContent = 'feed offline "" ' + ctx_feed_error;
   }
   const kTrend = trend(kpts.map(function (p) { return p.spot; }));
-  drawFeed('k15Chart', kpts.map(p => hhmmss(p.t)), [
-    {
-      label: 'spot - 15 min', borderColor: kTrend.line, backgroundColor: kTrend.fill,
-      data: kpts.map(p => p.spot), tension: 0.2, pointRadius: 0, borderWidth: 2, fill: true,
-    },
-    {
-      label: 'target', borderColor: '#8fa3bd', borderDash: [3, 3],
-      data: kpts.map(p => p.target), tension: 0, pointRadius: 0, borderWidth: 1.2,
-    },
-  ], { scales: { x: { ticks: { color: '#8494ab', maxTicksLimit: 4, font: { size: 11 } } },
-                  y: { ticks: { color: '#8494ab', font: { size: 11 } },
-                       // Spot and target are ~$84k; a zero-based axis would
-                       // flatten both into a single line.
-                       min: (function () {
-                         const vals = kpts.flatMap(p => [p.spot, p.target]).filter(v => v != null);
-                         return vals.length ? Math.min.apply(null, vals) - 40 : undefined;
-                       })(),
-                       max: (function () {
-                         const vals = kpts.flatMap(p => [p.spot, p.target]).filter(v => v != null);
-                         return vals.length ? Math.max.apply(null, vals) + 40 : undefined;
-                       })(),
-                  } } });
+  // THE LADDER CHART IS DRAWN FROM THE SERVER'S SERIES (2026-11-30). It used to plot
+  // `p.target` straight out of /api/marketdata, which stamps the CURRENT display strike
+  // onto every historical point - so the dashed "target" line was a flat line at a price
+  // that did not exist 15 minutes ago, and it read exactly like an observed target. The
+  // registry's k15Chart series carries the target AS OBSERVED at each point (LADDER_RING).
+  const kser = seriesForId('k15Chart');
+  drawSeriesChart('k15Chart', {
+    label: 'spot - 15 min', color: kTrend.line, fill: kTrend.fill,
+    titleText: 'ladder as OBSERVED (strike at that instant), from the server series',
+    extraDatasets: (kser && kser.also) ? [{
+      label: 'target (observed at the time)', data: kser.also.target,
+      borderColor: '#8fa3bd', borderDash: [3, 3],
+      tension: 0, pointRadius: 0, borderWidth: 1.2,
+    }] : [],
+  });
 
   const lead = md.lead || {};
   const feedNote = $('feedNote');
@@ -2592,38 +2741,86 @@ async function refreshFeeds() {
 // Each card's curve is read from the server-rendered snapshot, so the grid is
 // populated on the first byte and does not depend on Chart.js loading.
 const sparks = {};
+// --- per-strategy card curves: drawn ONLY from the series the server issued ---
+// The previous version read `c.equity`, which came from the lane's OWN book - and every
+// lane book is empty, so it drew a flat $0 line for 8 of the 9 cards while the script
+// traded. It also called that flat line an "EMPTY-STATE FIX ... so a card with no closed
+// trades still reads as a live, working chart", which is precisely the flaw: it made an
+// EMPTY series look like a REAL one. This now reads the server's series for the card's id,
+// and emptiness or absence is stated instead of drawn.
 function drawSparks(cards) {
   if (typeof Chart === 'undefined') return;
   (cards || LIVE.strategy_cards || []).forEach(c => {
-    const ctx = $('spark-' + c.name);
-    if (!ctx) return;
-    if (typeof Chart === 'undefined') return;
-    if (sparks[c.name]) sparks[c.name].destroy();
-    const pnl = (c.equity && c.equity.pnl) || [];
-    // EMPTY-STATE FIX (operator 2026-11-28: "i still dont see charts on html
-    // cards"). An empty curve used to draw a bare axes box (1/0/-1, no line) so
-    // every card looked like a broken chart. It now draws a visible flat line at
-    // $0 with a caption, so a card with no closed trades still reads as a live,
-    // working chart.
-    const flat = !pnl.length;
-    const single = pnl.length === 1;
-    sparks[c.name] = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: flat ? ['start', 'now'] : c.equity.labels,
-        datasets: [{
-          label: cumulativeLabel(c),
-          data: flat ? [0, 0] : pnl,
-          borderColor: flat ? 'rgba(96,116,148,.75)' : (c.realized > 0 ? '#2ee6a8' : (c.realized < 0 ? '#a30808' : '#4d9fff')),
-          backgroundColor: flat ? 'transparent' : 'rgba(46,230,168,.08)',
-          tension: 0.3, fill: pnl.length >= 2,
-          // A 1-point series draws no LINE (Chart.js needs 2 points) and used to
-          // draw no marker either (pointRadius 0), so a lane with exactly one
-          // closed trade showed a bare axes box. Keep the marker visible.
-          pointRadius: (flat || single) ? 3 : 0, borderWidth: 1.5,
-        }],
-      },
-      options: sparkOptions(flat, pnl.length),
+    if (!$('spark-' + c.name)) return;
+    const s = seriesForId('spark-' + c.name);
+    drawSeriesChart('spark-' + c.name, {
+      title: false,
+      label: 'Cumulative P&L ($)',
+      color: s ? moneyColour(s.last) : 'rgba(96,116,148,.75)',
+      titleText: s ? (s.n + ' settled \u00b7 from the server series') : '',
+    });
+  });
+}
+// ===========================================================================
+// RECORDED ACTIVITY (2026-11-30) - the panel that cannot omit a strategy
+// ===========================================================================
+// The rows and their charts are BUILT FROM THE SERVER'S LIST of what it actually settled,
+// not from a list typed into this file. So a strategy the script trades cannot be missing
+// here even if nobody added a card for it - which is exactly what happened: `lottery`
+// (77 settled rows, +$23.06, the entire profit of this book) and `sniper` (+$1.15) had no
+// card and no chart, while the only strategy WITH a card was the one that lost money.
+function actSet(id, v) { const el = $(id); if (el) el.textContent = v == null ? '-' : String(v); }
+function paintActivity() {
+  const wrap = $('activityRows');
+  if (!wrap) return;
+  const src = $('activitySource');
+  if (src) src.textContent = 'source: /api/series \u00b7 seq ' + (SERIES.seq == null ? '?' : SERIES.seq)
+    + ' \u00b7 ' + (SERIES.at ? timeAgo(SERIES.at) : 'never');
+  const acts = SERIES.activity || [];
+  const noteEl = $('activityNote');
+  if (!acts.length) {
+    wrap.innerHTML = '<div class="mono" style="color:var(--faint);font-size:12px">the server has recorded no settled rows yet</div>';
+    if (noteEl) noteEl.textContent = SERIES.note;
+    return;
+  }
+  acts.forEach(a => {
+    let row = $('act-' + a.strategy);
+    if (!row) {
+      row = document.createElement('div');
+      row.id = 'act-' + a.strategy; row.className = 'card';
+      row.style.cssText = 'cursor:default;margin:0 0 10px';
+      row.innerHTML =
+        '<div class="ctop"><div><div class="clabel">' + esc(a.strategy) + '</div>' +
+        '<div class="mono cname" id="actsrc-' + a.strategy + '"></div></div>' +
+        '<span class="pill ok">settled</span></div>' +
+        '<div class="cchart"><canvas id="spark-act-' + a.strategy + '" height="104"></canvas></div>' +
+        '<div class="cstats">' +
+        '<div><b id="acttr-' + a.strategy + '">-</b><span>trades</span></div>' +
+        '<div><b id="actpnl-' + a.strategy + '">-</b><span>realized</span></div>' +
+        '<div><b id="actwr-' + a.strategy + '">-</b><span>win rate</span></div>' +
+        '<div><b id="actcpc-' + a.strategy + '">-</b><span>c/contract</span></div>' +
+        '</div>';
+      wrap.appendChild(row);
+    }
+    actSet('acttr-' + a.strategy, a.trades);
+    actSet('actpnl-' + a.strategy, money(a.pnl));
+    actSet('actwr-' + a.strategy, a.win_rate == null ? '-' : pct(a.win_rate));
+    actSet('actcpc-' + a.strategy, a.cents_per_contract == null ? '-' : sgn(a.cents_per_contract) + 'c');
+    const sc = $('actsrc-' + a.strategy);
+    if (sc) sc.textContent = a.has_canvas
+      ? 'also has its own card above - same server series'
+      : 'NO CARD OF ITS OWN - charted here from the server series';
+  });
+  if (noteEl) {
+    noteEl.textContent = (SERIES.note ? SERIES.note + ' ' : '')
+      + 'Without a card of their own: ' + ((SERIES.missing_charts || []).join(', ') || 'none') + '.';
+  }
+  acts.forEach(a => {
+    const s = seriesForId('spark-act-' + a.strategy);
+    drawSeriesChart('spark-act-' + a.strategy, {
+      title: false, label: 'Cumulative P&L ($)',
+      color: s ? moneyColour(s.last) : 'rgba(96,116,148,.75)',
+      titleText: s ? (s.n + ' settled \u00b7 ' + s.source) : '',
     });
   });
 }
@@ -2718,16 +2915,20 @@ async function openStrategy(name, keepScroll) {
   if (detailChart) detailChart.destroy();
   const ctx = $('detailChart');
   if (ctx && typeof Chart !== 'undefined') {
-    const eq = s.equity || { labels: [], pnl: [] };
-    const empty = !eq.pnl.length;
+    // BOUND TO THE REGISTRY (2026-11-30). This used to draw `s.equity` from
+    // /api/strategy-detail - a SECOND curve for the same strategy, produced by a different
+    // path than the card's, so the card and the detail view could disagree about one
+    // strategy. It draws the registry's per-strategy series, the same one the card stamps.
+    const ds = stampSeries(ctx, seriesForId('spark-' + s.name));
+    const empty = !ds || ds.empty;
     detailChart = new Chart(ctx, {
       type: 'line',
       data: {
-        labels: empty ? ['no closed trades yet'] : eq.labels,
-        datasets: [{
-          label: 'Cumulative P&L ($)',
-          data: empty ? [0] : eq.pnl,
-          borderColor: s.realized > 0 ? '#2ee6a8' : (s.realized < 0 ? '#a30808' : '#4d9fff'),
+        labels: empty ? ['no data'] : ds.labels,
+        datasets: empty ? [] : [{
+          label: 'Cumulative P&L ($) - ' + ds.n + ' settled, from the server series',
+          data: ds.values,
+          borderColor: moneyColour(ds.last),
           backgroundColor: 'rgba(46,230,168,.10)',
           tension: 0.3, fill: true, pointRadius: 2, borderWidth: 2,
         }],
@@ -2949,6 +3150,9 @@ function safeRun(fn, label) {
 
 // Pollers are registered before anything can throw.
 setInterval(refresh, 30000);
+// First load: pull the series registry immediately so the charts have the server's series
+// before anything is drawn (2026-11-30).
+loadSeries();
 setInterval(loadLogs, 30000);
 setInterval(refreshFeeds, 5000);
 setInterval(tickClock, 500);
@@ -3110,11 +3314,15 @@ function renderMonitoringPanels(d) {
     // calling .destroy() on it threw on the first paint and killed every table
     // in loadNewMonitoring after the chart. Keep the instance in its own var.
     if (edgeDecayInst && typeof edgeDecayInst.destroy === 'function') edgeDecayInst.destroy();
+    // BOUND TO THE REGISTRY (2026-11-30). The points come from the server's
+    // edgeDecayPoints() series - the SAME function /api/monitoring uses - so this scatter
+    // and the tables beside it cannot disagree about the same trades.
+    const es = stampSeries(canvas, seriesForId('edgeDecayChart'));
     edgeDecayInst = new Chart(canvas.getContext('2d'), {
       type: 'scatter',
       data: { datasets: [{
         label: 'Edge at Entry vs Exit',
-        data: data.map(d => ({ x: d.entry_edge, y: d.exit_edge })),
+        data: (es && es.points ? es.points.map(p => ({ x: p[0], y: p[1] })) : []),
         backgroundColor: 'rgba(255, 165, 0, 0.6)',
         borderColor: 'rgba(255, 165, 0, 1)',
         pointRadius: 4
@@ -3313,16 +3521,21 @@ function renderMonitoringPanels(d) {
       panel.innerHTML = html;
       if (chart) { chart.destroy(); chart = null; }
       if (typeof Chart !== 'undefined') {
-        chart = new Chart(document.getElementById('monthCurve'), {
+        // DRAWN FROM THE SERVER'S SERIES (2026-11-30). `labels`/`curve` above are aggregated
+        // in THIS BROWSER from the month's rows - a second opinion about a number the server
+        // already publishes, and the kind of thing that drifts from the server's own maths.
+        // The chart renders the registry's monthCurve series and stamps the canvas with it.
+        const mcan = document.getElementById('monthCurve');
+        const ms = stampSeries(mcan, seriesForId('monthCurve'));
+        const mOk = ms && !ms.empty;
+        chart = new Chart(mcan, {
           type: 'line',
-          data: { labels: labels, datasets: [{ label: 'Cumulative P&L', data: curve,
-            borderColor: '#2ee6a8', backgroundColor: 'rgba(46,230,168,.12)',
-            tension: 0.35, fill: true, pointRadius: 2.5, borderWidth: 2 }] },
-          options: { responsive: true, maintainAspectRatio: false, animation: false,
-            plugins: { legend: { display: false },
-              tooltip: { callbacks: { label: function (it) { return '$' + it.parsed.y; } } } },
-            scales: { x: { ticks: { color: '#8494ab', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,.05)' } },
-              y: { ticks: { color: '#8494ab', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,.05)' } } } } });
+          data: { labels: mOk ? ms.labels : ['no data'],
+            datasets: mOk ? [{ label: 'Cumulative P&L', data: ms.values,
+              borderColor: moneyColour(ms.last), backgroundColor: 'rgba(46,230,168,.12)',
+              tension: 0.35, fill: true, pointRadius: 2.5, borderWidth: 2 }] : [] },
+          options: mOk ? seriesOpts(ms, { title: false })
+            : emptyOpts('no month series from the server - ' + ((SERIES.empty_reasons || {}).monthCurve || '')) });
       }
     });
   }

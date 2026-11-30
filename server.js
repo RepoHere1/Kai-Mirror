@@ -1855,6 +1855,201 @@ function tradeCurve(list) {
 }
 
 // ---------------------------------------------------------------------------
+// SERIES REGISTRY (2026-11-30) - THE ANTI-LIE MECHANISM FOR EVERY CHART
+// ---------------------------------------------------------------------------
+// Operator: "your charts still show not whats going on in the script, revamp
+// whatever means you use to make html impossible to not be reporting script
+// activities."
+//
+// WHY THE CHARTS LIED - two structural faults, not bugs:
+//   (a) the chart catalogue was a HAND-WRITTEN list of LANES, and every lane book
+//       is empty, so 8 of the 9 spark charts drew a flat $0 line while the script
+//       was actively trading. The script's ENTIRE profit - strategy `lottery`,
+//       77 settled rows, +$23.06 - had NO chart at all, because no card existed
+//       for it. A dashboard cannot report activity it has no canvas for, and a
+//       hand-written list can silently omit a strategy forever.
+//   (b) a chart handed an EMPTY series still drew a plausible shape, so "no data
+//       yet" and "flat at zero" were indistinguishable to the eye.
+//
+// THE MECHANISM. The server enumerates its OWN activity from the same union rows
+// the script books into, and issues one series per chart id carrying:
+//   source - the internal expression it came from, so a reader can check it
+//   seq/at - the ledger sequence and time it was taken
+//   digest - sha1 of labels+values; the page stamps it on the canvas, so a canvas
+//            cannot display a curve this registry did not issue for that id
+//   empty  - plus empty_reason naming where the activity actually is
+// The page renders ONLY these. It may not build a series of its own, and if a
+// series is absent it must say so instead of drawing a shape.
+function seriesDigest(labels, values, points) {
+  const pts = (points || []).map(p => p.join(':')).join(';');
+  return 'sha1:' + crypto.createHash('sha1')
+    .update((labels || []).join('\u0001') + '|' + (values || []).join(',') + '|' + pts)
+    .digest('hex').slice(0, 16);
+}
+function seriesFor(id, source, unit, labels, values, extra) {
+  const L = Array.isArray(labels) ? labels : [];
+  const V = (Array.isArray(values) ? values : []).map(Number);
+  const P = (extra && extra.points) || null;
+  return Object.assign({
+    id, source, unit, n: V.length ? V.length : (P ? P.length : 0),
+    labels: L, values: V,
+    first: V.length ? V[0] : null,
+    last: V.length ? V[V.length - 1] : null,
+    empty: V.length === 0 && !(P && P.length),
+    digest: seriesDigest(L, V, P),
+  }, extra || {});
+}
+// Edge decay, in ONE place (2026-11-30). This used to be written inline in the monitoring
+// handler; the registry needs the same points for its scatter series, and two copies of a
+// computation is how a dashboard ends up with two answers for one question.
+function edgeDecayPoints(list) {
+  return (list || ledgerClosed()).map(t => ({
+    entry_edge: t.edge_at_entry || 0,
+    exit_edge: Math.abs(t.pnl || 0) / (t.quantity || 1),
+    regime: t.regime || 'unknown',
+    signal: t.reason || 'unknown',
+  })).filter(d => d.entry_edge > 0 && d.exit_edge > 0);
+}
+// The ladder the script actually OBSERVED, not today's strike back-projected over
+// history: /api/marketdata used to stamp the CURRENT target onto every historical
+// point, so the ladder chart drew a flat line at a strike that did not exist yet.
+// One ring, filled wherever the script reads the ladder.
+const LADDER_RING = [];
+function noteLadder(spotPrice, display) {
+  if (!display || display.strike == null) return;
+  LADDER_RING.push({
+    t: Math.round(Date.now() / 1000),
+    spot: spotPrice == null ? null : Number(spotPrice),
+    target: Number(display.strike),
+    up: display.yes_ask == null ? null : Number(display.yes_ask),
+    down: display.no_ask == null ? null : Number(display.no_ask),
+  });
+  while (LADDER_RING.length > 1200) LADDER_RING.shift();
+}
+
+function seriesPayload() {
+  const rows = ledgerClosed();
+  const series = {};
+  // ---- per-strategy activity, ENUMERATED from the rows (never hand-listed) ----
+  const byStrategy = new Map();
+  for (const t of rows) {
+    const s = String(t.strategy || 'unattributed');
+    if (!byStrategy.has(s)) byStrategy.set(s, []);
+    byStrategy.get(s).push(t);
+  }
+  const activity = Array.from(byStrategy.keys()).sort().map(s => {
+    const list = byStrategy.get(s).slice().sort((a, b) =>
+      String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+    const wins = list.filter(t => Number(t.pnl) > 0).length;
+    const pnl = Number(list.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2));
+    const contracts = list.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
+    const stamps = list.map(t => t.exit_timestamp).filter(Boolean).sort();
+    const a = {
+      strategy: s, trades: list.length, wins, losses: list.length - wins,
+      win_rate: list.length ? Number((100 * wins / list.length).toFixed(1)) : null,
+      pnl, contracts,
+      cents_per_contract: contracts ? Number((100 * pnl / contracts).toFixed(2)) : null,
+      first_at: stamps.length ? stamps[0] : null,
+      last_at: stamps.length ? stamps[stamps.length - 1] : null,
+      has_canvas: CHART_IDS.indexOf('spark-' + s) !== -1,
+    };
+    // THE SERIES ITSELF - the same rows this strategy was settled from.
+    let run = 0;
+    const lbls = list.map(t => String(t.exit_timestamp || '').replace('T', ' ').slice(5, 16));
+    const vals = list.map(t => { run += Number(t.pnl) || 0; return Number(run.toFixed(2)); });
+    series['spark-' + s] = seriesFor('spark-' + s,
+      'union rows where strategy=="' + s + '" (' + list.length + ' settled)',
+      '$', lbls, vals,
+      { strategy: s, trades: a.trades, pnl: a.pnl, win_rate: a.win_rate });
+    // The RECORDED ACTIVITY panel gets its OWN id per strategy (spark-act-<s>) rather than
+    // reusing the card's canvas: two canvases with one id is invalid HTML and would break
+    // both charts. Every activity row is therefore charted, card or no card.
+    series['spark-act-' + s] = seriesFor('spark-act-' + s,
+      'RECORDED ACTIVITY: same union rows as spark-' + s,
+      '$', lbls, vals,
+      { strategy: s, trades: a.trades, pnl: a.pnl, win_rate: a.win_rate });
+    return a;
+  });
+  // ---- headline + feed charts (all from state the script already holds) ----
+  const lc = tradeCurve(rows);
+  series.pnlChart = seriesFor('pnlChart',
+    'tradeCurve(ledgerClosed()) - one point per settlement minute', '$', lc.labels, lc.pnl);
+  const acc = curveFromClosed(rows);
+  series.accountChart = seriesFor('accountChart',
+    'curveFromClosed(ledgerClosed()) - one point per settling day', '$', acc.labels, acc.pnl);
+  const sp = spot['BTC-USD'] || { points: [] };
+  const spPts = (sp.points || []).slice(-600);
+  series.spotChart = seriesFor('spotChart',
+    "spot['BTC-USD'].points - the SAME tick ring the script settles shadows from", 'USD',
+    spPts.map(p => new Date(p.t * 1000).toISOString().slice(11, 19)), spPts.map(p => p.p),
+    { product: 'BTC-USD' });
+  const lp = LADDER_RING.slice(-600);
+  series.k15Chart = seriesFor('k15Chart',
+    'LADDER_RING - the KXBTC15M ladder as OBSERVED (strike + up/down asks at that instant)',
+    'price', lp.map(p => new Date(p.t * 1000).toISOString().slice(11, 19)), lp.map(p => p.spot),
+    { also: { target: lp.map(p => p.target), up: lp.map(p => p.up), down: lp.map(p => p.down) } });
+  // EVERY DECLARED CANVAS GETS A SERIES, even when it has no settled rows. An EMPTY series
+  // with a named source is a bound chart honestly reporting zero; that is a different thing
+  // from a chart that exists only because someone typed <canvas> into the markup. It also
+  // means "NOT BOUND" on the page can only ever mean a real defect: a canvas the server has
+  // never heard of.
+  for (const id of CHART_IDS) {
+    if (series[id]) continue;
+    const strat = id.indexOf('spark-') === 0 ? id.slice(6) : null;
+    series[id] = seriesFor(id,
+      strat ? 'union rows where strategy=="' + strat + '" (0 settled)' : 'issued for ' + id,
+      '$', [], [], strat ? { strategy: strat, trades: 0, pnl: 0, win_rate: null } : {});
+  }
+  // Month-to-date curve and the edge-decay scatter, from the SAME functions the panel and
+  // the monitoring endpoint use - not a second opinion computed in the browser.
+  const monthKey = new Date().toISOString().slice(0, 7);
+  const mtd = curveFromClosed(rows.filter(t => String(t.exit_timestamp || '').slice(0, 7) === monthKey));
+  series.monthCurve = seriesFor('monthCurve',
+    'curveFromClosed(union rows settled in ' + monthKey + ')', '$', mtd.labels, mtd.pnl);
+  const edp = edgeDecayPoints(rows);
+  series.edgeDecayChart = seriesFor('edgeDecayChart',
+    'edgeDecayPoints(ledgerClosed()) - entry edge vs realized edge per settled row', 'edge',
+    [], [], { points: edp.map(d => [d.entry_edge, d.exit_edge]), n_points: edp.length });
+  // ---- coverage: what the page MUST be able to show ----
+  const missing = activity.filter(a => !a.has_canvas).map(a => a.strategy);
+  const emptyReasons = {};
+  for (const id of Object.keys(series)) {
+    if (!series[id].empty) continue;
+    emptyReasons[id] = series[id].source.toLowerCase().indexOf('ladder_ring') !== -1
+      ? 'the script has not polled the ladder yet this boot'
+      : 'no settled rows for this source yet';
+  }
+  return {
+    at: new Date().toISOString(), seq: LEDGER_SEQ, book: 'union',
+    count: Object.keys(series).length,
+    series, activity, missing_charts: missing, empty_reasons: emptyReasons,
+    canvas_ids: CHART_IDS.slice(),
+    // TEMPLATE CANVASES: a canvas that renders whichever registry series is open, rather than
+    // one fixed id. The strategy detail panel is the only one - it draws the per-strategy
+    // series for the strategy the operator clicked, and stamps that series' id (and digest)
+    // on the canvas at draw time. Declared here so check-server can tell "bound through a
+    // template" apart from "a canvas the server never heard of", which is where a fabricated
+    // curve would live.
+    templates: {
+      detailChart: {
+        renders: 'spark-<strategy>',
+        why: 'the detail panel shows whichever per-strategy series is open and stamps its id, source and digest on the canvas',
+      },
+    },
+    note: 'Every series is issued by the server from its own state. The page may only render these; each canvas is stamped with the series id, source, seq and digest it drew.',
+  };
+}
+// The chart ids the page is REQUIRED to declare. check-server asserts each exists
+// in the served markup and has a series here - a chart the page forgoes is a hole,
+// and a hole is where a lie lives.
+const CHART_IDS = [
+  'pnlChart', 'accountChart', 'spotChart', 'k15Chart', 'monthCurve', 'edgeDecayChart',
+  'spark-btc_updown', 'spark-eth_updown', 'spark-xrp_updown',
+  'spark-btc_1h_updown', 'spark-eth_1h_updown', 'spark-xrp_1h_updown',
+  'spark-hyperliquid_updown', 'spark-hyperliquid_1h_updown', 'spark-certainty',
+];
+
+// ---------------------------------------------------------------------------
 // AUTHORITATIVE LIVE LEDGER (2026-11-26)
 // ---------------------------------------------------------------------------
 // The top tallies used to be recomputed in the browser from whichever snapshot
@@ -3638,6 +3833,10 @@ if (p === '/api/alpha') {
   if (p === '/api/fill-realism') return json(res, FILLSIM.stats());
   if (p === '/api/maker') return json(res, makerPayload());
   if (p === '/api/scanner-book') return json(res, Object.assign(scannerBookPayload(), { generated_at: new Date().toISOString() }));
+  // SERIES REGISTRY (2026-11-30): the ONLY source of chart data on the dashboard. Each
+  // series carries the internal expression it came from, the ledger seq, and a digest of
+  // its own values, so the page cannot render a curve the server did not issue.
+  if (p === '/api/series') return json(res, seriesPayload());
   if (p === '/api/scan') return json(res, { spot_lag: Object.fromEntries(SPOT_PRODUCTS.map(x => [x, { lag_s: spot[x].last_frame_lag_s == null ? null : spot[x].last_frame_lag_s, via: spot[x].via || null }])), generated_at: new Date().toISOString() });
   // ONE ATOMIC SNAPSHOT for the tape. The tape used to poll three endpoints
   // separately, so a trade that closed between two of those calls appeared in
@@ -3858,13 +4057,9 @@ if (p === '/api/alpha') {
     // settled trades. The whole panel was silently blank for that reason.
     const closed = ledgerClosed();
     
-    // 1. Edge decay: entry_edge vs exit_edge
-    const edgeDecay = closed.map(t => ({
-      entry_edge: t.edge_at_entry || 0,
-      exit_edge: Math.abs(t.pnl || 0) / (t.quantity || 1),
-      regime: t.regime || 'unknown',
-      signal: t.reason || 'unknown'
-    })).filter(d => d.entry_edge > 0 && d.exit_edge > 0);
+    // 1. Edge decay: entry_edge vs exit_edge - computed in ONE place now, so the registry's
+    // scatter series and this panel can never disagree (2026-11-30).
+    const edgeDecay = edgeDecayPoints(closed);
 
     // 2. Regime win rate
     const regimeMap = new Map();
@@ -3986,6 +4181,10 @@ if (p === '/api/alpha') {
     const openNow = (res15.markets || []).filter(m => m.status !== 'finalized' && m.result === '' &&
       m.close_time && new Date(m.close_time).getTime() > nowMs + 30000);
     const display = openNow.slice().sort((a, b) => new Date(a.close_time) - new Date(b.close_time))[0] || q;
+    // Record the ladder AS OBSERVED (2026-11-30). The chart below used to stamp this
+    // single current `display` onto every historical point, drawing a flat strike line
+    // across a window in which that strike did not exist. The ring is the honest series.
+    noteLadder(s.price, display);
     const series = s.points.slice(-600).map(pt => ({
       t: pt.t, spot: pt.p, target: display ? display.strike : null,
       up: display && display.yes_ask != null ? display.yes_ask : null,
