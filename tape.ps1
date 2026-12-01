@@ -22,6 +22,9 @@ $lastLanePnl = $null # lane book aggregate pnl (from /api/recent-trades total_pn
 $lastLaneCount = 0   # lane book total closed trades
 $lastBal = $null; $lastPnl = $null; $lastUptime = $null
 $balKnown = $false   # true only when the server reported a REAL balance
+# BALANCE AT THE LAST HOURLY REPORT (operator order 2026-11-30): the change in spendable balance is
+# reported once an hour now, instead of on every five-cent move. $null = no hourly reading yet.
+$lastHourBal = $null
 
 $knownShadow = @{}   # shadow event key -> seen
 $shadowSeeded = $false
@@ -220,19 +223,18 @@ while ($true) {
     }
 
     # BALANCE TRUTH: a null balance is UNKNOWN, not $0.00.
+    # CHATTER REMOVED (operator order 2026-11-30): "BAL(scanner, spendable) $201.35 -> $196.75
+    # (realized $-32.61) ... can be deleted and have a line added to the hourly to show change in
+    # balance instead." This block used to print a BALANCE notice the first time it saw a balance and
+    # a BAL(...) line on every move of five cents or more. Both are gone. The live stream now carries
+    # only money MOVES - and every CLOSE line already ends with "scanner free cash $X" - while the
+    # balance level and its change since the last report print in the hourly block, once.
+    # The identity the old line existed to explain (spendable = closed balance minus the cost of open
+    # positions, which is why it never matched the dashboard's CLOSED balance) is named on the hourly
+    # line and asserted by tools/reconcile.js.
     $balRaw = $nb.book.balance
     if ($null -ne $balRaw) {
       $bal = [double]$balRaw
-      if (-not $balKnown) {
-        Line 'DarkYellow' ("BALANCE now known (scanner, spendable): `${0}" -f [Math]::Round($bal,2))
-      } elseif ($lastBal -ne $null -and [Math]::Abs($bal - $lastBal) -ge 0.05) {
-        # NAMED BOOK + NAMED QUANTITY (2026-11-29): this is the SCANNER book's SPENDABLE
-        # cash (closed balance minus the cost of its open positions). The dashboard prints
-        # the CLOSED balance, which is larger by exactly that open cost - which is why the
-        # two "balances" never matched. Both are now labelled; the identity is asserted by
-        # tools/reconcile.js.
-        Line 'Cyan' ("BAL(scanner, spendable) `${0} -> `${1}  (realized `${2})" -f [Math]::Round($lastBal,2), [Math]::Round($bal,2), (BalTxt $nb.book.pnl))
-      }
       $lastBal = $bal
       $balKnown = $true
     } elseif ($balKnown) {
@@ -450,6 +452,21 @@ while ($true) {
     if (Test-Path -LiteralPath $btLog) {
       $btAge = ((Get-Date) - (Get-Item -LiteralPath $btLog).LastWriteTime).TotalMinutes
       if ($btAge -lt 10) { HourLine 'DarkCyan' ("BACKTEST RUNNING: {0}" -f (Get-Content -LiteralPath $btLog -Tail 1)) }
+    }
+    # BALANCE CHANGE SINCE THE LAST HOURLY (operator order 2026-11-30). This is the line that
+    # replaced the deleted live BAL(scanner, spendable) chatter - same information, once an hour
+    # instead of on every five-cent move. Green/Red is the tape's money law: a balance move IS money,
+    # so this line may use them; every other hourly line is diagnostic and stays Cyan/DarkYellow.
+    if ($balKnown -and $null -ne $bal) {
+      $balNow = [double]$bal
+      if ($null -eq $lastHourBal) {
+        HourLine 'DarkCyan' ("BALANCE `${0} (first hourly reading - no change to report yet)" -f (BalTxt $balNow))
+      } else {
+        $balDelta = [Math]::Round($balNow - $lastHourBal, 2)
+        $dcol = if ($balDelta -gt 0) { 'Green' } elseif ($balDelta -lt 0) { 'Red' } else { 'Cyan' }
+        HourLine $dcol ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
+      }
+      $lastHourBal = $balNow
     }
     HourLine 'DarkCyan' ("PULSE alive | bal `${0} | scanner `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5} | lanes {6} on | uptime {7}m | boots {8}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, $lanesOn, [int]($lastUptime/60), $boots)
 
