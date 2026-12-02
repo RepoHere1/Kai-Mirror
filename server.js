@@ -43,6 +43,19 @@ const paperRebaseMod = require('./paper_rebase');
 const calibrationMod = require('./calibration');
 const harvesterMod = require('./harvester');
 const certainty = require('./certainty');
+// ===========================================================================
+// ERADICATED SUBSYSTEMS (operator order 2026-12-01): lottery, arb logger, whale flow.
+//
+// "Eradicate", not "disable". The clocks for these three are no longer started and the
+// passes return immediately, so there is no timer to run them and no config value that
+// can bring them back. It takes a code change - a deliberate act with a review - to
+// resurrect one, which is the point: two of them spent the book's API quota and one of
+// them (lottery) has a settled record of -2.42c/contract over 265 trades with no
+// out-of-sample edge that survives a split-half test.
+//
+// The modules stay on disk so no import can fail; nothing calls them.
+// ===========================================================================
+const ERADICATED = new Set(['lottery', 'arb', 'whales']);
 const arbMod = require('./arb');
 const polywhaler = require('./polywhaler');
 const quote_stream = require('./quote_stream');
@@ -3697,6 +3710,9 @@ if (p === '/api/alpha') {
     return json(res, { ok: true, state: polywhalerPublic() });
   }
   if (p === '/api/lottery/toggle' && method === 'POST') {
+    // ERADICATED (2026-12-01): refuse, do not pretend. The clock is gone, so storing
+    // enabled=true would show a switch in the ON position wired to nothing.
+    if (ERADICATED.has('lottery')) return json(res, { ok: false, error: 'lottery was eradicated on 2026-12-01 (no clock; re-arming is a code change)' }, 409);
     const b = await readBody(req);
     state.lottery = state.lottery || {};
     state.lottery.enabled = !!(b && b.enabled);
@@ -3704,6 +3720,7 @@ if (p === '/api/alpha') {
     return json(res, { ok: true, enabled: state.lottery.enabled });
   }
   if (p === '/api/arb/toggle' && method === 'POST') {
+    if (ERADICATED.has('arb')) return json(res, { ok: false, error: 'arb logger was eradicated on 2026-12-01' }, 409);
     const b = await readBody(req);
     state.arb = state.arb || {};
     state.arb.enabled = !!(b && b.enabled);
@@ -3711,6 +3728,7 @@ if (p === '/api/alpha') {
     return json(res, { ok: true, enabled: state.arb.enabled, snapshot: ARB ? ARB.snapshot() : null });
   }
   if (p === '/api/whales/toggle' && method === 'POST') {
+    if (ERADICATED.has('whales')) return json(res, { ok: false, error: 'whale flow logger was eradicated on 2026-12-01' }, 409);
     const b = await readBody(req);
     state.whales = state.whales || {};
     state.whales.enabled = !!(b && b.enabled);
@@ -4916,6 +4934,8 @@ function lotteryPublic() {
 // In-memory per-rung cooldown map (not persisted - see runLotteryPass).
 const LOTTERY_TRIED = {};
 async function runLotteryPass() {
+  // ERADICATED (2026-12-01): belt as well as the removed clock - this can never run.
+  if (ERADICATED.has('lottery')) return;
   const cfg = lotteryCfg();
   const st = state.lottery;
   if (!st) return;
@@ -5100,6 +5120,9 @@ function whalePublic() {
 }
 // In-memory volume baseline (not persisted: state.json churn control).
 async function runWhaleScan() {
+  // ERADICATED (2026-12-01): the clock is gone and the pass refuses anyway. This is
+  // the one that spent Kalshi quota on display data - it must be impossible to run.
+  if (ERADICATED.has('whales')) return;
   const st = state.whales;
   if (!st) return;
   const cfg = whaleCfg();
@@ -5982,25 +6005,35 @@ async function boot() {
   setInterval(() => { runCertaintyPass().catch(() => { }); }, 5000);
   // NEW SUBSYSTEM CLOCKS (operator order 2026-11-14 "do 1 through 7"):
   // lottery far-rung scanner, cross-book arb logger, whale-print logger.
-  // OOM LAW: each has its own busy flag - a pass may never overlap-pile.
-  let lotteryInFlight = false;
-  setInterval(() => {
-    if (lotteryInFlight) return;
-    lotteryInFlight = true;
-    Promise.resolve(runLotteryPass()).catch(() => { }).finally(() => { lotteryInFlight = false; });
-  }, Math.max(20000, Number((state.runtime.lottery || {}).scan_interval_ms) || 60000));
-  let arbInFlight = false;
-  setInterval(() => {
-    if (arbInFlight) return;
-    arbInFlight = true;
-    Promise.resolve(ARB ? ARB.run() : null).catch(() => { }).finally(() => { arbInFlight = false; });
-  }, 60000);
-  let whaleInFlight = false;
-  setInterval(() => {
-    if (whaleInFlight) return;
-    whaleInFlight = true;
-    Promise.resolve(runWhaleScan()).catch(() => { }).finally(() => { whaleInFlight = false; });
-  }, 60000);
+  //
+  // ERADICATED 2026-12-01 (operator order): these three clocks are NOT started.
+  // A disabled flag can be flipped back by a config edit or a stray toggle; a timer
+  // that was never created cannot. The guards stay in the code so the intent is
+  // readable, and re-arming one is a visible, reviewable change.
+  if (!ERADICATED.has('lottery')) {
+    let lotteryInFlight = false;
+    setInterval(() => {
+      if (lotteryInFlight) return;
+      lotteryInFlight = true;
+      Promise.resolve(runLotteryPass()).catch(() => { }).finally(() => { lotteryInFlight = false; });
+    }, Math.max(20000, Number((state.runtime.lottery || {}).scan_interval_ms) || 60000));
+  }
+  if (!ERADICATED.has('arb')) {
+    let arbInFlight = false;
+    setInterval(() => {
+      if (arbInFlight) return;
+      arbInFlight = true;
+      Promise.resolve(ARB ? ARB.run() : null).catch(() => { }).finally(() => { arbInFlight = false; });
+    }, 60000);
+  }
+  if (!ERADICATED.has('whales')) {
+    let whaleInFlight = false;
+    setInterval(() => {
+      if (whaleInFlight) return;
+      whaleInFlight = true;
+      Promise.resolve(runWhaleScan()).catch(() => { }).finally(() => { whaleInFlight = false; });
+    }, 60000);
+  }
   // C7 POLYWHALER (2026-11-27): one fold every 5 minutes, never per tick. The
   // module cache and the backoff fence mean a rate-limited feed costs nothing.
   let polywhalerInFlight = false;

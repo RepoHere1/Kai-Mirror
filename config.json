@@ -20,7 +20,7 @@
       "min_z": 2.5,
       "max_qty": 25,
       "max_concurrent": 30,
-      "cooldown_ms": 5000,
+      "cooldown_ms": 30000,
       "vol_multiplier": 1.2,
       "basis_pct": 0.0001,
       "fee_rate": 0.07,
@@ -49,7 +49,7 @@
     "taker_min_edge": 0.005,
     "lottery": {
       "_comment": "2026-11-28 REPAIR (operator: 'this refuses to work - fix it'). ROOT CAUSE: the 0.95-0.985 band was structurally unprofitable - PROB_CAP caps the claimed prob at 0.985, so max margin = 0.985-price-fee = +2.5c at 0.95 and NEGATIVE above ~0.965; and the lane never consulted the calibration vaccine, so its over-claimed tail (claimed 0.97 vs realized 0.944) traded unchecked (n=72, -$1.92). FIX: point the same far-rung scan at the EMPIRICALLY-POSITIVE NO zone (shadow ledger: 0.60-0.87 NO = +2..+7c/ct; 0.90+ NO negative), relax the impossible >=5-sigma floor to >=2-sigma, and gate EVERY booking through the same CALIB vaccine as the main lanes.",
-      "enabled": true,
+      "enabled": false,
       "price_min": 0.55,
       "price_max": 0.85,
       "min_z": 0.5,
@@ -73,7 +73,7 @@
       "min_n": 20,
       "min_cents": 0
     },
-    "entry_cooldown_sec": 1,
+    "entry_cooldown_sec": 30,
     "loss_cooldown_sec": 120,
     "order_max_dollars": 25,
     "kelly_cap": 0.9,
@@ -96,7 +96,13 @@
     "round_risk_pct": 0.2,
     "conviction_ref_edge": 0.06,
     "max_contracts": 100,
-    "conviction_max": 4
+    "conviction_max": 4,
+    "arb": {
+      "enabled": false
+    },
+    "whales": {
+      "enabled": false
+    }
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",
