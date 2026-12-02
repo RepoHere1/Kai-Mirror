@@ -116,5 +116,68 @@
       "side": "YES"
     },
     "note": "Doctrine said YES overall +3.52c/ct beat NO +2.19c - the opposite. Test it."
+  },
+  {
+    "id": "cheap-price-pays",
+    "claim": "Cheap entries (price <= 0.49) are where the money is; expensive entries look better by win rate and pay less.",
+    "where": {
+      "entry_price": {
+        "lte": 0.49
+      }
+    },
+    "opened_at": "2026-12-02T23:14:55.389Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T23:15:01.498Z",
+        "n": 1110,
+        "cpt": 0.029720720720720753,
+        "t": 1.9846700131587447,
+        "verdict": "leaning"
+      }
+    ],
+    "note": "2026-12-02 cell analysis: price<=0.49 n=759 +7.93 c/ct t=4.38 halves agree; price>0.49 n=373 -1.74 c/ct (72.1% wr!) - the w>p law."
+  },
+  {
+    "id": "fair70-cheap",
+    "claim": "Among cheap entries, requiring fair >= 0.70 is worth roughly +4 c/ct over the cheap cell as a whole.",
+    "where": {
+      "entry_price": {
+        "lte": 0.49
+      },
+      "fair_at_entry": {
+        "gte": 0.7
+      }
+    },
+    "opened_at": "2026-12-02T23:14:55.396Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T23:15:02.687Z",
+        "n": 211,
+        "cpt": 0.11919431279620851,
+        "t": 3.524299758340801,
+        "verdict": "confirm"
+      }
+    ],
+    "note": "n=211 +11.92 c/ct t=3.52 vs +7.93 for all cheap. This is the one rule worth carrying into LIVE."
+  },
+  {
+    "id": "expensive-loses",
+    "claim": "Paying more than 49c per contract loses money even at a 72% win rate.",
+    "where": {
+      "entry_price": {
+        "gt": 0.49
+      }
+    },
+    "opened_at": "2026-12-02T23:14:55.396Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T23:15:02.854Z",
+        "n": 700,
+        "cpt": -0.021868976006581504,
+        "t": -1.353663293158693,
+        "verdict": "leaning"
+      }
+    ],
+    "note": "n=373 -1.74 c/ct t=-0.80. Directly contradicts the idea that loosening max_price to 0.97 is a win."
   }
 ]
