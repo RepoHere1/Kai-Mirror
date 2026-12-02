@@ -6630,6 +6630,14 @@ async function boot() {
   }
   setInterval(runTick, 2000);
 
+  // KEEP-ALIVE MUST OUTLIVE THE CLIENT'S IDLE WINDOW (2026-12-01). Node closes
+  // idle keep-alive sockets after 5s by default; Windows PowerShell 5.1 (the
+  // dashboards and any tape) caches them for hours and never recovers from reusing
+  // one the server already closed - it then fails every later request while the
+  // server is perfectly healthy. Holding sockets 65s removes that failure mode.
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.requestTimeout = 300000;
   server.listen(PORT, HOST, () => {
     console.log('Kai-Mirror (DRY) listening on http://' + HOST + ':' + PORT + '/');
     console.log('  kalshi dry  :', kalshi.LIVE_BASE);

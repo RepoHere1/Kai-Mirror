@@ -40,8 +40,26 @@ function HourLine([string]$color, [string]$text) {
   $script:hourlyBuffer.Add([pscustomobject]@{ color = $color; text = $text })
 }
 
+$script:lastHttpErr = ''
+$script:snapFail = 0
 function J([string]$u) {
-  try { return (Invoke-WebRequest -Uri $u -TimeoutSec 15 -UseBasicParsing).Content | ConvertFrom-Json } catch { return $null }
+  # NO KEEP-ALIVE (2026-12-01): PowerShell caches sockets for the life of the
+  # process and never recovers from reusing one Node has already closed (Node's
+  # idle close default is 5s). A long-running dashboard/tape then fails every poll
+  # while the server answers in <200ms - which reads as "SERVER SLOW". Fresh
+  # connection per poll, and the failure reason is captured instead of guessed.
+  try {
+    $r = Invoke-WebRequest -Uri $u -TimeoutSec 15 -UseBasicParsing -DisableKeepAlive
+    return ($r.Content | ConvertFrom-Json)
+  } catch {
+    $m = [string]$_.Exception.Message
+    if ($m -match '429') { $script:lastHttpErr = 'HTTP 429 rate-limited' }
+    elseif ($m -match 'refused') { $script:lastHttpErr = 'port refused' }
+    elseif ($m -match 'timed out|timeout') { $script:lastHttpErr = 'timeout' }
+    elseif ($m -match 'closed|reset|aborted') { $script:lastHttpErr = 'socket closed by peer' }
+    else { $script:lastHttpErr = $m.Substring(0, [Math]::Min(90, $m.Length)) }
+    return $null
+  }
 }
 
 # TRUE liveness: a refused TCP connect is the ONLY proof a server is DOWN.
@@ -336,13 +354,20 @@ while ($true) {
     }
     if ($lastUptime -ne $null -and $up -lt $lastUptime) { Line 'Magenta' 'SERVER RESTARTED (uptime went backwards)'; $needsReseed = $true }
     $lastUptime = $up
-  } elseif ($lastUptime -ne -1) {
-    if (Test-PortRefused $Cfg.Port) {
-      Line 'Magenta' 'SERVER DOWN (port refused) - watchdog should restore within 60s'
-      $lastUptime = -1
-      $needsReseed = $true
-    } else {
-      Line 'DarkYellow' 'SERVER SLOW (no health answer, port still listening - NOT down)'
+    $script:snapFail = 0
+  } else {
+    # ONE failed poll is not a sick server (a 5s boot window or a single 429 makes
+    # one). Require two consecutive failures and name the reason.
+    $script:snapFail = [int]$script:snapFail + 1
+    if ($script:snapFail -ge 2) {
+      if (Test-PortRefused $Cfg.Port) {
+        Line 'Magenta' 'SERVER DOWN (port refused) - watchdog should restore within 60s'
+      } elseif ($script:lastHttpErr -match '429') {
+        Line 'DarkYellow' 'CLIENT THROTTLED (HTTP 429) - the SERVER is up; this poll was rate-limited'
+      } else {
+        Line 'DarkYellow' ('SERVER SLOW (' + $script:lastHttpErr + ') - port listening, retrying next pass')
+      }
+      $script:snapFail = 0
       $lastUptime = -1
       $needsReseed = $true
     }
