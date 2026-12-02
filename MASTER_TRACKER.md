@@ -939,3 +939,46 @@ Phase 4 of the spec = watch-and-grade. Push stays the operator's ritual.
 
 
 
+
+---
+
+## 2026-12-02 — DRY THROUGHPUT: the capital wall, not the thresholds
+
+**Operator order:** *"in DRY ONLY lower the bars so we get many more trades to learn from...
+speed this learn curve up so we can get actual winning evidence into LIVE."*
+
+**What was actually wrong.** Every lane reported `last_skip: portfolio heat limit` while the
+book was a third full. Two defects in that one gate:
+
+1. exposure was compared against `dryCash()`, and `dryCash()` already subtracts `deployed()`,
+   so the test was `E > pct*(equity - E)` - with `max_exposure_pct: 0.99` that blocks at
+   **33% of equity**. The knob read 99 and enforced 33.
+2. it charged LANE entries for the neutral scanner book's inventory (certainty/sniper/lottery),
+   which is funded from its own $250. Lottery alone held $155.60 of it.
+
+And the deeper cause: combined paper seed 305 minus scanner 250 left the nine per-asset lanes
+**$55 of declared capital** while holding $87.97 - permanently over-committed. 305 is the
+legacy real-cash seed `paper_rebase.js` exists to remove (it declares 10000). Capital is now
+declared at 2000 for the lane book, every booked trade/pnl/position preserved (delta shift).
+
+**Code:** heat now compares LANE exposure to LANE settled equity; `SCANNER_BOOK_STRATEGIES`
+keeps the scanner book out of lane heat; `band_policy.edge_floor` / `edge_floor_good` /
+`asset_window_cap` and `lane_max_concurrent` are runtime knobs (frozen defaults unchanged).
+
+**Runtime (DRY only, pinned in config.json):** min_edge .002->.0005, taker_min_edge
+.005->.001, min_kelly .0002->.00005, entry_cooldown 30->8s, loss_cooldown 120->30s,
+min_tau 10->5s, max_price .92->.97, min_price .10->.05, max_spread .30->.50,
+max_market_entries 25->60, anti_stack 6->12, cluster 10->20, scanner caps 4/10->8/20,
+lane_max_concurrent 6, asset_window_cap 3->6.
+
+**Deliberately NOT lowered: the vaccine floor.** Settled ledger, in scope (n=1016):
+edge 0.00-0.02 **-5.95 c/ct** (n=20), 0.02-0.04 **-3.04** (n=30), 0.04-0.08 +4.45 (n=103),
+0.08+ +5.38 (n=863). A 2.5c floor buys volume at negative expectancy. It is back at 0.04/0.03.
+This is WIN_RATE_1's own line: *"More trades without edge is faster path to zero."*
+
+**Evidence in scope** (excludes lottery/arb/whales/maker_harvester/all_no): 1016 trades,
+58.0% wr, **+4.82 c/ct**, split-half 6.34 -> 3.30 (both positive: the edge survives the split,
+unlike lottery's -2.42). Best: hyperliquid_updown +11.62, xrp_updown +8.12, btc_updown +7.05.
+Worst with n>=30: btc_1h_updown -3.25 (n=65). Watch: price band 0.55-0.70 is **-9.54 c/ct**
+(n=79) while `band_policy.enabled` is false - the highest-value gate to re-enable if it holds.
+Run `node lane_evidence.js` (in KaiAnalyze) to re-derive; never trust these prose numbers.

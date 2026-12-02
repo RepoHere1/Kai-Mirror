@@ -56,6 +56,12 @@ const certainty = require('./certainty');
 // The modules stay on disk so no import can fail; nothing calls them.
 // ===========================================================================
 const ERADICATED = new Set(['lottery', 'arb', 'whales']);
+// NEUTRAL SCANNER BOOK (2026-12-02): these strategies do not belong to the per-asset
+// lane book. They book into scanner_book with their own $250 paper allocation (see
+// SCANNER_PAPER_STARTING_BALANCE), so their inventory must never be charged against
+// LANE exposure/heat - that is what made one dead subsystem's $155 of open paper
+// positions refuse every per-asset lane in the book.
+const SCANNER_BOOK_STRATEGIES = new Set(['certainty', 'sniper', 'lottery']);
 const arbMod = require('./arb');
 const polywhaler = require('./polywhaler');
 const quote_stream = require('./quote_stream');
@@ -2648,10 +2654,28 @@ async function engineTick() {
     const minConf = lc.min_confidence ?? 0.3;
     if (result.confidence < minConf) { ls.skips++; ls.last_skip = 'low confidence (' + result.confidence.toFixed(2) + ' < ' + minConf + ')'; continue; }
 
-    // Portfolio heat check (lane-specific exposure)
-    const totalExposure = state.dry.positions.reduce((a, p) => a + p.cost, 0);
+    // PORTFOLIO HEAT — HONEST DENOMINATOR (2026-12-02, operator: "lower the bars so
+    // we get many more trades to learn from... speed this learn curve up").
+    //
+    // WHAT WAS WRONG, both defects made this gate ~3x tighter than its own knob:
+    //   1. exposure was compared against dryCash(), and dryCash() ALREADY subtracts
+    //      deployed(). So the test was  E > pct*(equity - E), which with pct=0.99
+    //      blocks at E > 0.99/(1+0.99) = 33% of equity. The knob read 99 and enforced
+    //      33. Measured live: exposure 243.57 against free cash ~37 -> every lane
+    //      reported last_skip 'portfolio heat limit' with the book only a third full.
+    //   2. it charged LANE entries for the neutral scanner book's inventory
+    //      (certainty/sniper/lottery), which is funded from its own $250 allocation.
+    //      Lottery alone was holding $155.60 of scanner money and blocking all nine
+    //      per-asset lanes.
+    // Now: LANE exposure against LANE settled equity, so max_exposure_pct means what
+    // it says. This is the single biggest throughput gate in the book.
+    const heatLaneOnly = p => !SCANNER_BOOK_STRATEGIES.has(String(p.strategy || ''));
+    const laneExposure = state.dry.positions.filter(heatLaneOnly).reduce((a, p) => a + p.cost, 0);
+    const laneEquity = laneStarting() + dryRealized();
     const maxExposurePct = lc.max_exposure_pct ?? state.runtime.max_exposure_pct ?? 0.3;
-    if (totalExposure > dryCash() * maxExposurePct) { ls.skips++; ls.last_skip = 'portfolio heat limit'; continue; }
+    if (laneEquity > 0 && laneExposure > laneEquity * maxExposurePct) {
+      ls.skips++; ls.last_skip = 'portfolio heat limit (' + laneExposure.toFixed(2) + ' > ' + (laneEquity * maxExposurePct).toFixed(2) + ')'; continue;
+    }
 
     // Kelly sizing check (lane-specific)
     const kellyFraction = Math.max(0, result.edge / (1 - price));
@@ -2669,17 +2693,23 @@ async function engineTick() {
     // anti-stack (2/market), cluster (2/round) and lifetime caps still bind.
     const laneHeld = state.dry.positions.filter(p => p.strategy === lane.name);
     if (laneHeld.some(p => p.market_id === q.ticker)) { ls.skips++; ls.last_skip = 'already in this market'; continue; }
-    const laneCap = Number(lc.max_concurrent) > 0 ? Number(lc.max_concurrent) : 3;
+    const laneCap = Number(lc.max_concurrent) > 0
+      ? Number(lc.max_concurrent)
+      : (Number(state.runtime.lane_max_concurrent) > 0 ? Number(state.runtime.lane_max_concurrent) : 3);
+    // LANE CAP IS A RUNTIME KNOB (2026-12-02): the default of 3 concurrent positions
+    // per lane, times nine lanes, was fine at ~1% per trade; at the paper book's size
+    // it caps learning long before it caps risk. state.runtime.lane_max_concurrent
+    // raises it without a code change; LIVE leaves it unset and keeps 3.
     if (laneHeld.length >= laneCap) { ls.skips++; ls.last_skip = 'lane at max concurrent (' + laneCap + ')'; continue; }
     // ASSET+WINDOW CONCURRENCY CAP (2026-11-26): the ALL NO book never put
     // more than three positions on one asset+settlement window; stacking four
     // correlated rungs was the fastest way to turn one bad print into four
     // losses. The helper maps KXBTC... to BTC|26NOV1222.
-    if (BAND_POLICY.asset_window_cap > 0) {
+    if (bandFloorCfg().asset_window_cap > 0) {
       const aw = noAssetWindow(q.ticker);
       if (aw) {
         const awHeld = state.dry.positions.filter(p => noAssetWindow(p.market_id) === aw).length;
-        if (awHeld >= BAND_POLICY.asset_window_cap) { ls.skips++; ls.last_skip = 'asset-window cap ' + BAND_POLICY.asset_window_cap + ' (' + aw + ')'; continue; }
+        if (awHeld >= bandFloorCfg().asset_window_cap) { ls.skips++; ls.last_skip = 'asset-window cap ' + bandFloorCfg().asset_window_cap + ' (' + aw + ')'; continue; }
       }
     }
 
@@ -4774,6 +4804,21 @@ const BAND_POLICY = Object.freeze({
   edge_floor: 0.04,        // calibrated edge bar outside proven hours
   edge_floor_good: 0.03,   // proven hours already pay the fee with room
 });
+// BAND FLOORS ARE RUNTIME-OVERRIDABLE (2026-12-02, operator: "lower the bars so we get
+// many more trades to learn from"). These two constants are the hardest bars left in the
+// entry path once the price bands are off: edge_floor 0.04 demands 4c of CALIBRATED edge
+// per contract (~2.4x the fee) and asset_window_cap 3 allows three positions per
+// asset+settlement window. Both stay FROZEN DEFAULTS - LIVE reads them unchanged - but
+// state.runtime.band_policy may lower them for a PAPER book that is trying to learn.
+function bandFloorCfg() {
+  const bp = (state.runtime && state.runtime.band_policy) || {};
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  return {
+    edge_floor: num(bp.edge_floor, BAND_POLICY.edge_floor),
+    edge_floor_good: num(bp.edge_floor_good, BAND_POLICY.edge_floor_good),
+    asset_window_cap: num(bp.asset_window_cap, BAND_POLICY.asset_window_cap),
+  };
+}
 function bandPolicyEnabled() {
   const bp = state.runtime && state.runtime.band_policy;
   return !(bp && bp.enabled === false);
@@ -4794,7 +4839,8 @@ function bandPolicy(side, price) {
   return { ok: true };
 }
 function bandEdgeFloor() {
-  return hourGoodUtc() ? BAND_POLICY.edge_floor_good : BAND_POLICY.edge_floor;
+  const f = bandFloorCfg();
+  return hourGoodUtc() ? f.edge_floor_good : f.edge_floor;
 }
 
 // ---------------------------------------------------------------------------
