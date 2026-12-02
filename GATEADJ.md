@@ -195,3 +195,82 @@ permission slip.
 | date | change |
 |---|---|
 | 2026-12-02 | created: `gateadj.js`, `gateadj_run.js`, `gateadj.test.js`, this document, `gateadj/` ledgers, 6 claims, experiment `gates-2026-12-02`. The tests caught two real bugs before first use: NULL pnl counted as break-even, and floating-point dust producing `t = 1.2e16` on a zero-variance series. |
+| 2026-12-02 | **MOLECULES added** (§9): `autopsy.js` + `autopsy.test.js` + `node gateadj_run.js autopsy`. Identity closes 968/968 winners. Three defects found and fixed while building it: mixed price bases (`cost_basis` cents vs `entry_price` 3dp) leaked half a cent on 24 winners; `Number(null) === 0` re-appeared and classified a missing fair as a 0% longshot; and the first taxonomy tagged 94% of trades "EDGE" because the 4c floor is satisfied by almost everything, so it was replaced with dominant-atom × fair-band. Also established that `pnl` is gross on 1,070 rows and net on 660 — every expectancy in this lab is an upper bound until fees are uniformly booked. |
+
+---
+
+## 9. MOLECULES — the autopsy of every settled trade
+
+GATEADJ judges a *gate* by aggregate expectancy. The autopsy does the opposite: it takes
+one trade at a time and asks **why this specific trade paid**, splitting the win into
+atoms that cannot be argued with.
+
+```powershell
+node gateadj_run.js autopsy      # summary by class and by fair band, appends the ledger
+node autopsy.test.js             # the identity and taxonomy maths
+```
+
+### 9.1 The identity (exact, not a model)
+
+A bought contract at price `p` that settles in our favour pays 1 and cost `p`:
+
+```
+gross (cents/contract) = 1 - p
+                       = (fair - p)  +  (1 - fair)
+                         CLAIM EDGE    IMPROBABILITY
+                         the concession the   the payout our own model
+                         market gave us       did NOT predict
+```
+
+`fair` is what the bot recorded at entry; `p` is the money that moved (`cost_basis /
+quantity`, not `entry_price` — mixing the two leaked half a cent on 24 real trades).
+`identity_err` is stored per trade, so a broken row is *visible* instead of quietly
+averaged. Current state: **968 / 968 winners close exactly.**
+
+### 9.2 What the ledger says right now (2026-12-02, n=1736 settled, 970 winners)
+
+```
+winner atoms:  gross 0.408 c/ct  =  claim-edge 0.187  +  improbability 0.221
+```
+
+**54% of the average winning cent came from an outcome our own model gave 22% odds.**
+That is the single most useful sentence in this lab so far: the book's wins are mostly
+*a risk premium being paid*, not a concession being harvested. Any story that credits
+lane skill for that half is wrong, and now it is measurable.
+
+```
+class           n     wr      net     concession$   share claimed
+CONCESSION     617   66.9%   +0.010     $1,249.79       32%
+RISK_PREMIUM  1109   49.9%   +0.001       $540.79       -2%
+band  HIGH     773   69.7%   +0.016     $1,456.53        (fair >= 0.70)
+band  MID      808   45.7%   -0.002       $260.12
+band  LOW      149   40.3%   -0.015        $86.77
+```
+
+* **"Humans are stupid" is quantified: $1,084.72 of concession** taken from
+  counterparties across 970 winners — real, countable, and the honest name for it.
+* **The fair band is the one dimension that holds**: fair ≥ 0.70 → 69.7% wr, +0.016 c/ct
+  net, n=773. MID and LOW are negative. If one rule survives to LIVE, it is this one.
+* **The class ordering FLIPS between scopes** (all lanes: CONCESSION +0.010 vs
+  RISK_PREMIUM +0.001; lab scope: +0.025 vs +0.056). That is a Simpson's-paradox
+  signature caused by dead subsystems being concession-heavy losers. **Do not size on
+  the class label yet** — the band label is stable, the class label is not.
+
+### 9.3 The fee truth (new, and it changes every number)
+
+`pnl` is **not** consistently net of fees: 1,070 settled rows book it gross, 660 net. The
+booked fee is recovered exactly as `(proceeds - cost_basis) - pnl`; rows with none are
+flagged `fee_missing` (510 of 970 winners) and their net figure is an **upper bound**.
+So every expectancy in this document and in GATEADJ is optimistic by roughly the fee at
+those prices. A trade must clear the fee *before* it is evidence of edge.
+
+### 9.4 How a claim becomes a formula
+
+1. `autopsy` identifies an atom or band that separates (e.g. fair ≥ 0.70).
+2. `claim` registers it with a mechanical filter.
+3. `eval`/`claim --eval` judges it with MIN_N, split-half and the multiple-test bar.
+4. Only then does it become a gate, and the gate change itself is pre-registered.
+
+The order is the whole point: **observe → register → test → then act.** A hunch that
+skips a step is a story, and this lab exists to stop stories from becoming size.
+

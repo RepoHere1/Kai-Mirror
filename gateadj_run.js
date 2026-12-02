@@ -239,6 +239,85 @@ async function applyClaim(c) {
   logHist({ at: nowIso(), claim: c.id, n: s.n, cpt: s.mean, t: s.t, verdict: d.verdict });
 }
 
+// ---------------------------------------------------------------------------
+// AUTOPSY: the molecule breakdown of every settled trade - winners get one whether
+// or not they belong to a live lane, because the operator wants the truth even when
+// the truth comes from a lane we would rather not credit.
+// ---------------------------------------------------------------------------
+async function cmdAutopsy() {
+  const A = require('./autopsy.js');
+  ensure();
+  const all = await allTrades();
+  const lab = inScope(all);
+
+  function report(rows, title) {
+    const s = A.summarize(rows);
+    console.log('\n' + title);
+    console.log('  settled ' + s.trades + '   winners ' + s.winners +
+      '   identity closed ' + s.identity_ok + '/' + s.identity_checked);
+    if (s.winner_atoms) {
+      const w = s.winner_atoms;
+      console.log('  WINNER ATOMS (per contract): gross ' + w.mean_gross_ct.toFixed(3) +
+        ' = claim-edge ' + w.mean_claim_edge.toFixed(3) + ' + improbability ' + w.mean_improb.toFixed(3));
+      console.log('  concession extracted from counterparties: $' + w.concession_usd.toFixed(2) +
+        '   (fee not booked on ' + w.fee_missing + ' of ' + s.winners + ' winners -> net is an upper bound there)');
+    }
+    console.log('  class           n     wr      gross    net   concession$  share claimed');
+    for (const k of ['CONCESSION', 'RISK_PREMIUM', 'LUCK_LONGSHOT', 'UNKNOWN']) {
+      const c = s.by_class[k];
+      if (!c) continue;
+      console.log('  ' + k.padEnd(13) + String(c.n).padStart(5) + '  ' + c.wr.toFixed(1).padStart(5) + '%  ' +
+        c.gross_ct.toFixed(3).padStart(7) + ' ' + c.net_ct.toFixed(3).padStart(7) + '  ' +
+        c.concession_usd.toFixed(2).padStart(11) + '  ' +
+        (c.mean_share == null ? '   -' : (100 * c.mean_share).toFixed(0) + '%'));
+    }
+    // Fair band x class: the molecule grid.
+    console.log('  band    n     wr      net   mean concession');
+    for (const b of ['HIGH', 'MID', 'LOW', 'UNK']) {
+      const g = s.by_band[b];
+      if (!g) continue;
+      console.log('  ' + b.padEnd(6) + String(g.n).padStart(5) + '  ' + g.wr.toFixed(1).padStart(5) + '%  ' +
+        g.net_ct.toFixed(3).padStart(7) + '  $' + g.concession_usd.toFixed(2).padStart(9));
+    }
+    return s;
+  }
+
+  const sAll = report(all, 'AUTOPSY - EVERY settled trade (all lanes, all subsystems)');
+  const sLab = report(lab, 'AUTOPSY - lab scope (dead subsystems excluded)');
+
+  // Persist one line per settled trade, append-only and idempotent by trade id.
+  const file = path.join(DATA, 'autopsies.jsonl');
+  const seen = new Set();
+  if (fs.existsSync(file)) {
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      try { seen.add(JSON.parse(line).id); } catch (e) { }
+    }
+  }
+  let added = 0;
+  const buf = [];
+  for (const t of all) {
+    const m = A.molecule(t);
+    if (!m || seen.has(m.id)) continue;
+    buf.push(JSON.stringify(m));
+    added++;
+  }
+  if (buf.length) fs.appendFileSync(file, buf.join('\n') + '\n');
+  console.log('\n  autopsies appended: ' + added + '  (ledger ' + path.basename(file) + ')');
+
+  // The verdict that matters: does the classification PREDICT anything?
+  const byClass = sLab.by_class;
+  const edge = byClass.EDGE, luck = byClass.LUCK;
+  if (edge && luck) {
+    console.log('\n  DOES THE CLASSIFIER PREDICT?  EDGE ' + edge.net_ct.toFixed(2) +
+      ' c/ct net (n=' + edge.n + ') vs LUCK ' + luck.net_ct.toFixed(2) + ' c/ct net (n=' + luck.n + ')');
+    console.log('  -> ' + (edge.net_ct > luck.net_ct
+      ? 'yes: trades where we took a concession outperform trades where we were simply right about a longshot'
+      : 'NO: the concession is not buying anything - the "edge" label is decoration until it separates'));
+  }
+  return sAll;
+}
+
 // CONTINUOUS: evaluates every open experiment on an interval and appends history,
 // so the ledger accumulates its own audit trail whether or not anyone is watching.
 async function cmdWatch() {
@@ -258,6 +337,7 @@ async function cmdWatch() {
   if (cmd === 'report') return cmdReport();
   if (cmd === 'curve') return cmdCurve();
   if (cmd === 'null') return cmdNull();
+  if (cmd === 'autopsy') return cmdAutopsy();
   if (cmd === 'claim') return cmdClaim();
   if (cmd === 'watch') return cmdWatch();
   console.log('usage: node gateadj_run.js open|eval|report|curve|null|claim|watch [args]');
