@@ -763,6 +763,32 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
     </p>
   </div>
 </div>
+<!-- ============ CONFIG EDITOR (2026-12-01, operator: "add all the settings that are not
+     here Config editor, so i can tweek them at any time") ============ -->
+<!-- Every key in state.runtime, editable, saved through the same POST /api/config the
+     server already exposes (it accepts only keys that already exist and replaces the
+     value wholesale, so nested objects are edited as JSON). Keys also defined in
+     config.json are marked PINNED - the edit applies now, config.json re-applies its
+     own value at the next boot, and saying so beats silently losing an edit. -->
+<div class="panel" id="cfgPanel" style="margin-bottom:12px">
+  <div class="ph" style="cursor:pointer" onclick="toggleCfg()">
+    <h2>Config editor &mdash; every runtime setting</h2>
+    <span class="note"><span id="cfgToggle" style="cursor:pointer;font-weight:600">show</span> &middot; <span id="cfgStatus">not loaded</span></span>
+  </div>
+  <div class="pb" id="cfgBody" style="display:none">
+    <div class="scroll" style="max-height:420px">
+      <table><thead><tr><th style="width:32%">Setting</th><th>Value</th></tr></thead>
+      <tbody id="cfgRows"><tr><td colspan="2" class="empty">Loading&hellip;</td></tr></tbody></table>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
+      <button onclick="saveCfg()">Save changes</button>
+      <button onclick="loadCfg(true)">Reload</button>
+      <span class="mono" style="font-size:11px;color:var(--faint)" id="cfgNote">applies immediately &middot; PINNED keys are re-set from config.json at the next restart</span>
+    </div>
+  </div>
+</div>
+
+
 
 <!-- ============ subsystem lane (operator order 2026-11-14 "do 1 through 7") ============ -->
 <!-- Four new machines went live on 2026-11-14: the widened certainty scan with its
@@ -1804,6 +1830,99 @@ async function refreshLlmUsage() {
 // instantly, reconcile from the server's reply.
 // ---------------------------------------------------------------------------
 let subReq = 0;
+// ===== CONFIG EDITOR (2026-12-01) =============================================
+// Every key in state.runtime, editable. Save POSTs only the keys that changed to
+// /api/config, which accepts keys that already exist and replaces them wholesale -
+// so nested objects are edited as JSON text. CFG_PINNED marks keys that config.json
+// also defines: the edit applies now, but a restart re-applies the file.
+let CFG_SNAP = null, CFG_PINNED = [];
+function cfgEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function toggleCfg() {
+  const b = $('cfgBody'), t = $('cfgToggle');
+  if (!b) return;
+  const hidden = b.style.display === 'none';
+  b.style.display = hidden ? '' : 'none';
+  if (t) t.textContent = hidden ? 'hide' : 'show';
+  if (hidden && !CFG_SNAP) loadCfg(true);
+}
+async function loadCfg() {
+  const st = $('cfgStatus');
+  if (st) st.textContent = 'loading\u2026';
+  try {
+    const cfg = await fetch('/api/config').then(r => r.json());
+    let src = { pinned: [] };
+    try { src = await fetch('/api/config/source').then(r => r.json()); } catch (e) { }
+    CFG_SNAP = (cfg && cfg.runtime) || {};
+    CFG_PINNED = (src && Array.isArray(src.pinned)) ? src.pinned : [];
+    const body = $('cfgRows');
+    const keys = Object.keys(CFG_SNAP).sort();
+    if (body) {
+      body.innerHTML = keys.map(k => {
+        const v = CFG_SNAP[k];
+        const id = 'cfg-' + k;
+        const pinned = CFG_PINNED.indexOf(k) >= 0;
+        let field;
+        if (typeof v === 'boolean') {
+          field = '<label style="cursor:pointer"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + '> <span class="mono">' + v + '</span></label>';
+        } else if (typeof v === 'number') {
+          field = '<input type="number" step="any" id="' + id + '" value="' + v + '" style="width:150px">';
+        } else if (v === null) {
+          field = '<input type="text" id="' + id + '" value="null" style="width:150px">';
+        } else if (typeof v === 'string') {
+          field = '<input type="text" id="' + id + '" value="' + cfgEsc(v) + '" style="width:100%">';
+        } else {
+          field = '<textarea id="' + id + '" rows="4" style="width:100%;font-family:monospace;font-size:11px">' + cfgEsc(JSON.stringify(v, null, 1)) + '</textarea>';
+        }
+        return '<tr><td class="mono">' + cfgEsc(k) +
+          (pinned ? ' <span class="pill warn" style="font-size:9px" title="also defined in config.json - re-applied at the next boot">pinned</span>' : '') +
+          '</td><td>' + field + '</td></tr>';
+      }).join('');
+    }
+    if (st) st.textContent = keys.length + ' settings \u00b7 ' + CFG_PINNED.length + ' pinned';
+  } catch (e) {
+    if (st) st.textContent = 'load failed: ' + String(e.message || e).slice(0, 60);
+  }
+}
+async function saveCfg() {
+  if (!CFG_SNAP) return;
+  const patch = {}, bad = [];
+  for (const k of Object.keys(CFG_SNAP)) {
+    const el = $('cfg-' + k);
+    if (!el) continue;
+    const cur = CFG_SNAP[k];
+    let val;
+    if (typeof cur === 'boolean') val = !!el.checked;
+    else if (typeof cur === 'number') val = Number(el.value);
+    else if (cur === null) {
+      const t = String(el.value).trim();
+      if (t === '' || t === 'null') val = null;
+      else { const n = Number(t); val = (t !== '' && isFinite(n)) ? n : t; }
+    }
+    else if (typeof cur === 'string') val = el.value;
+    else { try { val = JSON.parse(el.value); } catch (e) { bad.push(k); continue; } }
+    if (JSON.stringify(val) !== JSON.stringify(cur)) patch[k] = val;
+  }
+  const st = $('cfgStatus');
+  if (bad.length) { if (st) st.textContent = 'invalid JSON: ' + bad.join(', '); return; }
+  const n = Object.keys(patch).length;
+  if (!n) { if (st) st.textContent = 'no changes'; return; }
+  if (!confirm('Save ' + n + ' setting(s)?\n\n' + Object.keys(patch).join(', '))) return;
+  try {
+    const r = await fetch('/api/config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
+    });
+    const j = await r.json();
+    if (st) st.textContent = 'saved ' + ((j && j.updated) || []).length + ' \u00b7 reloading';
+    CFG_SNAP = null;
+    await loadCfg();
+  } catch (e) {
+    if (st) st.textContent = 'save failed: ' + String(e.message || e).slice(0, 60);
+  }
+}
+
+
 
 function subSet(id, v) { const el = $(id); if (el) el.textContent = v; }
 // NOTE: subSet() writes with textContent, so callers must pass RAW strings - never

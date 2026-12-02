@@ -3662,6 +3662,19 @@ async function handle(req, res) {
     return json(res, { ok: true, updated, runtime: state.runtime });
   }
   if (p === '/api/config') return json(res, { ok: true, runtime: state.runtime });
+  // WHICH KEYS ARE PINNED BY config.json (2026-12-01). config.json is merged OVER
+  // state.json at every boot, so an edit made in the dashboard persists in state.json
+  // and takes effect immediately - but if the same key lives in config.json, the next
+  // restart puts the file's value back. Without this the config editor would silently
+  // lose edits on restart and look broken.
+  if (p === '/api/config/source') {
+    let pinned = [];
+    try {
+      const cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+      if (cfg && cfg.runtime && typeof cfg.runtime === 'object') pinned = Object.keys(cfg.runtime);
+    } catch (e) { pinned = []; }
+    return json(res, { ok: true, pinned, file: 'config.json', note: 'pinned keys are re-applied from config.json at every boot' });
+  }
   // THE VACCINE, VISIBLE: per-bucket realized win rates vs claimed fairs —
   // the empirical probability table every entry is now gated against.
   if (p === '/api/calibration') return json(res, CALIB.snapshot());
