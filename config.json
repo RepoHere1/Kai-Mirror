@@ -2,10 +2,10 @@
   "_comment": "LAB CONFIG - 2026-11-15 EVIDENCE FLIP: engine band moved to the proven winner zone 0.60-0.72 (settled: 0.6-0.7 = 80.3% wr, +$14.74, +0.194/ct, n=76; 0.4-0.6 convicted -$17). max_order_dollars raised to speed the sample rate.",
   "runtime": {
     "clip": 3,
-    "min_edge": 0.015,
-    "max_price": 0.72,
-    "min_price": 0.4,
-    "stop_loss": 0.2,
+    "min_edge": 0.03,
+    "max_price": 0.49,
+    "min_price": 0.15,
+    "stop_loss": null,
     "max_exposure_pct": 0.8,
     "max_position_pct": 0.5,
     "max_order_dollars": 2,
@@ -13,8 +13,8 @@
       "_comment": "HIGH WIN RATE LANE (relaxed for lab testing). C0 2026-11-16: min_z 3->2.5 and max_concurrent 10->12 - settled 95.45% wr (21/22, calib gap 1.5c) deserves more sample rate; feed-age gate 2000ms kept.",
       "enabled": true,
       "min_prob": 0.65,
-      "max_price": 0.99,
-      "min_margin": 0.005,
+      "max_price": 0.49,
+      "min_margin": 0.02,
       "min_tau_sec": 10,
       "max_tau_sec": 600,
       "_steroids": "2026-11-30: this lane's own last_skip was 'no certainty candidate (44 markets scanned)' - it scans a whole board and can only act inside a 3-minute window (10-180s). 600s (10 min) gives it somewhere to find a candidate while every quality gate is untouched: the cfg clamps still force prob >= 0.90, |z| >= 3.0 and a fresh feed. min_z corrected to 3 to match what the clamp actually enforces (the file said 2.5, which the code silently overrode - a config that misreports itself).",
@@ -56,7 +56,7 @@
     "taker_min_edge": 0.04,
     "lottery": {
       "_comment": "2026-11-28 REPAIR (operator: 'this refuses to work - fix it'). ROOT CAUSE: the 0.95-0.985 band was structurally unprofitable - PROB_CAP caps the claimed prob at 0.985, so max margin = 0.985-price-fee = +2.5c at 0.95 and NEGATIVE above ~0.965; and the lane never consulted the calibration vaccine, so its over-claimed tail (claimed 0.97 vs realized 0.944) traded unchecked (n=72, -$1.92). FIX: point the same far-rung scan at the EMPIRICALLY-POSITIVE NO zone (shadow ledger: 0.60-0.87 NO = +2..+7c/ct; 0.90+ NO negative), relax the impossible >=5-sigma floor to >=2-sigma, and gate EVERY booking through the same CALIB vaccine as the main lanes.",
-      "enabled": true,
+      "enabled": false,
       "price_min": 0.72,
       "price_max": 0.78,
       "min_z": 0.5,
@@ -80,19 +80,52 @@
       "enabled": true,
       "min_n": 20,
       "min_cents": 0
-    }
+    },
+    "take_profit": null
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",
     "_comment_20261130": "STEROIDS (operator: 'the thing is just sitting there dead doing no trading, give it steroids'). Every lane was pinned at max_price 0.72 in PERSISTED state while BAND_POLICY capped NO at 0.70, so all eight lanes were locked out of the 0.72-0.78 zone that the book's own settled rows measure as EV+ - they sat at entries=0 with ~50,000 skips each. max_price 0.78 = the measured cliff (0.78-0.80: win 75.0% vs 78.3% needed, EV-; 0.74-0.76: win 81.8% vs 74.7% needed, EV+). This file is merged OVER state.lane_configs at every boot, which is why the change belongs here and not only in the code defaults.",
     "_comment_20261130b": "CORRECTED, and the correction matters more than the change. I first set min_price 0.40 from a simulator run against the `trades` table, which looked magnificent and was wrong: that table holds 97,491 settled rows across only 1,158 distinct markets (84x duplicated, duplication clustered on winners), and it claimed cheap NO at 0.44-0.52 paid +5.90c. Re-running on the `calibration` table - 4,363 deduped settlements, only 1.8x duplicated - the same rules pay +1.51c, and 0.50-0.54 is NEGATIVE (-1.23c). The clean sample puts the fat edge at NO 0.54-0.70: win rate 59-73% against prices of 0.55-0.68, i.e. +4.2 to +5.6c per contract. So the lane floor is 0.54, not 0.40 - high enough to skip the one negative band, low enough to reach the best one, which the old min_price 0.60 was cutting in half.",
-    "btc_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
-    "eth_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
-    "xrp_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 5 },
-    "btc_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
-    "eth_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
-    "xrp_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
-    "hyperliquid_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 },
-    "hyperliquid_1h_updown": { "max_price": 0.78, "min_price": 0.54, "max_concurrent": 4 }
+    "btc_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 4
+    },
+    "eth_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 4
+    },
+    "xrp_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 5
+    },
+    "btc_1h_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 4
+    },
+    "eth_1h_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 4
+    },
+    "xrp_1h_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 4
+    },
+    "hyperliquid_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 4
+    },
+    "hyperliquid_1h_updown": {
+      "max_price": 0.49,
+      "min_price": 0.15,
+      "max_concurrent": 4
+    }
   }
 }

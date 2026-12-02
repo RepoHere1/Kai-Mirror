@@ -33,6 +33,7 @@ const WebSocket = require('ws');
 const sqlite3 = require('sqlite3').verbose();
 const kalshi = require('./kalshi');
 const holdRule = require('./hold_rule');
+const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
 const kilo = require('./kilo');
 const brain = require('./brain_dry');
 const perp = require('./perp_feed');
@@ -2363,6 +2364,16 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   // entry (the old check silently skipped when close_time was absent).
   const holdOk = holdRule.entryAllowed(q && q.close_time, Date.now());
   if (!holdOk.ok) { const lh = laneState(lane.name); lh.skips++; lh.last_skip = 'hold rule: ' + holdOk.reason; return null; }
+  // EDGE LAW (2026-12-01): the price wall. 1,037 settled trades below 0.50 made
+  // +$30.84 while 398 at/above 0.50 lost $100.43 - so no lane buys above 0.49.
+  // Enforced at the booking site so no caller can route around it.
+  const lawV = EDGE_LAW.check(lane && lane.name, side, price);
+  if (!lawV.ok) {
+    const ll = laneState(lane.name);
+    ll.skips++; ll.last_skip = lawV.reason;
+    log('edge_law_refused', { lane: lane && lane.name, strategy: lane && lane.name, ticker: q && q.ticker, side, price, reason: lawV.reason });
+    return null;
+  }
   // OPERATOR ORDER 2026-11-04: every order is at most $0.50. The old
   // Math.max(1, Math.floor(clip/price)) forced qty=1 whenever the price ALONE
   // exceeded the cap - that is exactly how a $0.61 KXBTC15M YES slipped through
@@ -2757,7 +2768,7 @@ async function engineTick() {
     if (price < minPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' below floor'; continue; }
     // WINNING-BAND POLICY (2026-11-26): the mined ALL NO zones, enforced on
     // every lane. Refusals are cheap; the archive says these cells lose.
-    const bp = bandPolicy(side, price);
+    const bp = bandPolicy(side, price, lane.name);
     if (!bp.ok) { ls.skips++; ls.last_skip = bp.reason; continue; }
     // SHADOW BAND LAW (2026-11-28): refuse a band the settled ledger has already
     // proven does not pay (>= min_n rows and non-positive expectancy).
@@ -2845,7 +2856,7 @@ async function engineTick() {
     // n=51). Entry now requires adjusted − bid >= 3c (clears the ~1.7c fee at
     // these prices). Refused candidates become free shadow rows so their
     // buckets keep learning. the scanner book and the harvester already obey this law.
-    const cal = CALIB.gate({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, minEdge: bandEdgeFloor() });
+    const cal = CALIB.gate({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, minEdge: bandEdgeFloor(lane.name) });
     if (!cal.ok) {
       ls.skips++; ls.last_skip = 'calib gate: ' + (cal.reason || 'refused');
       try { CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, gate: cal }); } catch (e) { }
@@ -3273,6 +3284,14 @@ function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edg
   // (the old check silently skipped when expiration was absent).
   const holdOk = holdRule.entryAllowed(expiration, Date.now());
   if (!holdOk.ok) return { error: 'hold rule: ' + holdOk.reason };
+  // EDGE LAW (2026-12-01): the same price wall at the scanner booking site.
+  // certainty / lottery / harvester / dashboard POSTs all funnel through here,
+  // so a lane cannot buy a 0.70 contract by using a different door.
+  const lawSc = EDGE_LAW.check((extra && extra.strategy) || (extra && extra.lane) || 'scanner', (extra && extra.side) || 'NO', entry_price);
+  if (!lawSc.ok) {
+    log('edge_law_refused', { strategy: (extra && extra.strategy) || 'scanner', ticker: market_id, side: (extra && extra.side) || '?', price: entry_price, reason: lawSc.reason });
+    return { error: lawSc.reason };
+  }
   const mode = state.mode;
   const book = state.scanner_book[mode];
   if (!book) return { error: 'Book not found for mode: ' + mode };
@@ -5039,50 +5058,44 @@ function hourBoostMult() { return hourGoodUtc() ? 1.5 : 1; }
 // and hour laws still bind).
 // ---------------------------------------------------------------------------
 const BAND_POLICY = Object.freeze({
-  // THE HONEST BAND, from the CLEAN sample (2026-11-30, see SIM_FINDINGS.md section 6).
-  // I first derived this from the `trades` table and got a beautiful, wrong answer: it holds
-  // 97,491 settled rows across only 1,158 distinct markets (84x duplicated, duplication
-  // clustered on winners), and it claimed the money was in cheap NO at 0.44-0.52 for +5.90c.
-  // The `calibration` table is the clean one - 4,363 deduped settlements, 1.8x duplication -
-  // and it says something different. Deduped, one row per settled market, NO by 4c band:
-  //     0.38-0.42  n= 267  win 43.1%  vs 0.400  EV +3.10c     0.54-0.58  n=291  win 59.5%  vs 0.553  EV +4.18c
-  //     0.42-0.46  n= 570  win 47.4%  vs 0.438  EV +3.53c     0.58-0.62  n=267  win 64.4%  vs 0.595  EV +4.91c
-  //     0.46-0.50  n= 833  win 48.7%  vs 0.477  EV +1.05c     0.62-0.66  n=175  win 69.1%  vs 0.635  EV +5.62c
-  //     0.50-0.54  n= 459  win 50.1%  vs 0.513  EV -1.23c     0.66-0.70  n=236  win 72.9%  vs 0.678  EV +5.13c
-  //                                                           0.72-0.78  n= 81  win 77.8%  vs 0.752  EV +2.56c
-  // THE FAT EDGE IS 0.54-0.70: win rate 59-73% against prices of 0.55-0.68, i.e. the model
-  // beats the price by 4-6c. 0.50-0.54 is the ONLY negative band and the cheapest zone is
-  // erratic (0.38-0.42 wins 43.1% - a coin flip priced at 0.40). So the floor sits at 0.54,
-  // just above the single negative band, and the ceiling stays at 0.78.
-  entry_floor: 0.50,
-  no: { min: 0.54, max: 0.78 },
-  yes: { min: 0.40, max: 0.60 },
-  hard_ban_above: 0.90,
+  // CORRECTED 2026-12-01. The 2026-11-30 derivation above was WRONG, and wrong in
+  // the most expensive possible way: it concluded the fat edge was NO 0.54-0.70
+  // (+4-5c/ct) and set no:{min:0.54,max:0.78} - exactly the zone the settled money
+  // says bleeds. It was wrong because the calibration ledger stores outcome as
+  // -1 / 0 / +1 and the derivation counted outcome = 0 as a WIN, which inflated
+  // every band's win rate by the share of zeros.
+  //
+  // Re-derived on SETTLED-ONLY realized trades (trades.exit_reason='settled', 1,435
+  // rows, fee included):
+  //     below 0.50 : 1,037 trades  +$ 30.84      <- pays
+  //     at/above.50:   398 trades  -$100.43      <- every band, no exception
+  //   best cells in the paying zone: 0.30-0.40 +$0.104/trade (n=157, 46.5% win
+  //   vs a 38.6% breakeven) and 0.40-0.50 +$0.012/trade (n=876).
+  // The law itself lives in edge_law.js (single source of truth); these constants
+  // exist only so the rest of this file keeps its shape.
+  entry_floor: 0.15,
+  no: { min: 0.15, max: 0.49 },
+  yes: { min: 0.15, max: 0.49 },
+  hard_ban_above: 0.50,
   asset_window_cap: 3,
-  edge_floor: 0.04,        // calibrated edge bar outside proven hours
-  edge_floor_good: 0.03,   // proven hours already pay the fee with room
+  edge_floor: 0.03,
+  edge_floor_good: 0.03,
 });
 function bandPolicyEnabled() {
   const bp = state.runtime && state.runtime.band_policy;
   return !(bp && bp.enabled === false);
 }
-function bandPolicy(side, price) {
+function bandPolicy(side, price, strategy) {
   if (!bandPolicyEnabled()) return { ok: true };
   const p = Number(price);
   if (!Number.isFinite(p)) return { ok: false, reason: 'band: no price' };
-  if (p < BAND_POLICY.entry_floor) return { ok: false, reason: 'band: ' + p.toFixed(2) + ' below ' + BAND_POLICY.entry_floor.toFixed(2) + ' entry floor' };
-  if (p >= BAND_POLICY.hard_ban_above) return { ok: false, reason: 'band: ' + p.toFixed(2) + ' in 0.90+ dead zone' };
-  const s = String(side || '').toUpperCase();
-  if (s === 'NO' && (p < BAND_POLICY.no.min || p > BAND_POLICY.no.max)) {
-    return { ok: false, reason: 'band: NO ' + p.toFixed(2) + ' outside ' + BAND_POLICY.no.min + '-' + BAND_POLICY.no.max };
-  }
-  if (s === 'YES' && (p < BAND_POLICY.yes.min || p > BAND_POLICY.yes.max)) {
-    return { ok: false, reason: 'band: YES ' + p.toFixed(2) + ' outside ' + BAND_POLICY.yes.min + '-' + BAND_POLICY.yes.max };
-  }
+  // THE LAW, not a second copy of it.
+  const v = EDGE_LAW.check(strategy, side, p);
+  if (!v.ok) return { ok: false, reason: 'band: ' + v.reason };
   return { ok: true };
 }
-function bandEdgeFloor() {
-  return hourGoodUtc() ? BAND_POLICY.edge_floor_good : BAND_POLICY.edge_floor;
+function bandEdgeFloor(strategy) {
+  return Math.max(EDGE_LAW.minEdgeFor(strategy), hourGoodUtc() ? BAND_POLICY.edge_floor_good : BAND_POLICY.edge_floor);
 }
 
 // ---------------------------------------------------------------------------
@@ -5114,14 +5127,19 @@ async function refreshShadowBands() {
   if (SHADOW_BANDS.map && Date.now() - SHADOW_BANDS.at < SHADOW_BAND_TTL_MS) return SHADOW_BANDS.map;
   if (!shadowBandCfg().enabled) { SHADOW_BANDS = { at: Date.now(), map: new Map() }; return SHADOW_BANDS.map; }
   try {
-    const rows = await dbAll(`SELECT side, entry_price, outcome, pnl FROM calibration WHERE outcome IN (0,1)`);
+    // POLARITY FIX (2026-12-01): this query used to be `WHERE outcome IN (0,1)`.
+    // The column stores -1 / 0 / +1, so that filter threw away EVERY real loss and
+    // the gate could never refuse a band - it was dead code that read as protection.
+    // Settled = outcome IS NOT NULL; a win is outcome > 0. Cents come from pnl.
+    const rows = await dbAll(`SELECT side, entry_price, outcome, pnl FROM calibration WHERE outcome IS NOT NULL`);
     const map = new Map();
     for (const r of rows) {
-      const o = Number(r.outcome); if (o !== 0 && o !== 1) continue;
+      const o = Number(r.outcome);
+      if (!Number.isFinite(o)) continue;
       const px = Number(r.entry_price); if (!Number.isFinite(px)) continue;
       const k = shadowBandKey(r.side, px);
       const c = map.get(k) || { n: 0, wins: 0, pnl: 0 };
-      c.n++; c.wins += o; c.pnl += Number(r.pnl) || 0;
+      c.n++; if (o > 0) c.wins += 1; c.pnl += Number(r.pnl) || 0;
       map.set(k, c);
     }
     for (const c of map.values()) { c.cents = c.n ? 100 * c.pnl / c.n : 0; c.wr = c.n ? c.wins / c.n : 0; }
