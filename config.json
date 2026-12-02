@@ -19,7 +19,7 @@
       "max_tau_sec": 600,
       "_steroids": "2026-11-30: this lane's own last_skip was 'no certainty candidate (44 markets scanned)' - it scans a whole board and can only act inside a 3-minute window (10-180s). 600s (10 min) gives it somewhere to find a candidate while every quality gate is untouched: the cfg clamps still force prob >= 0.90, |z| >= 3.0 and a fresh feed. min_z corrected to 3 to match what the clamp actually enforces (the file said 2.5, which the code silently overrode - a config that misreports itself).",
       "min_z": 3,
-      "max_qty": 25,
+      "max_qty": 2,
       "max_concurrent": 12,
       "cooldown_ms": 30000,
       "vol_multiplier": 1.2,

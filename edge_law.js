@@ -96,6 +96,8 @@ const DEFAULT_EDGE_FLOOR = 0.03;
 
 function bandFor(strategy) {
   const s = String(strategy || '');
+  // Per-lane DNA wins over the generic table, and over CORE.
+  if (Object.prototype.hasOwnProperty.call(BAND_OVERRIDES, s)) return BAND_OVERRIDES[s];
   if (Object.prototype.hasOwnProperty.call(BANDS, s)) return BANDS[s];
   return CORE;
 }
@@ -116,6 +118,18 @@ function check(strategy, side, price) {
       ok: false, retired: true,
       reason: 'edge_law: ' + strategy + ' is retired on settled evidence (see edge_law.js)',
     };
+  }
+  // SIDE BAN: a lane that is 0-for-N on one side must not buy it again.
+  if (!allowsSide(strategy, side)) {
+    return { ok: false, band, side_banned: true, reason: 'edge_law: ' + strategy + ' has never won a ' + String(side).toUpperCase() + ' ticket (see edge_law.js)' };
+  }
+  // SKIP ZONE: a sub-band inside the lane's range that its own record says loses.
+  if (band.skip) {
+    for (const [lo, hi] of band.skip) {
+      if (px >= lo && px < hi) {
+        return { ok: false, band, reason: 'edge_law: ' + px.toFixed(2) + ' is in ' + strategy + "'s measured dead zone " + lo.toFixed(2) + '-' + hi.toFixed(2) };
+      }
+    }
   }
   if (px < band.min) {
     return {
@@ -143,9 +157,83 @@ function paysAt(price, prob) {
   return { ok: margin > 0, margin, breakeven: be };
 }
 
+// ---------------------------------------------------------------------------
+// PER-LANE DNA (2026-12-01). Derived from Kai-Mirror's 1,435 SETTLED trades,
+// one row per trade, fee included, and only where the bucket has enough rows to
+// mean something. Each line is a lane telling us what it is actually good at.
+//
+//   lane                  n    win%  needs%  gap     net     reading
+//   xrp_updown          162    53.1    46.8   +6.3  +$15.14   0.40-0.50 pays; 0.35-0.40 loses
+//   btc_updown          152    53.3    47.5   +5.8  +$13.57   0.35-0.50 pays; 0.30-0.35 loses
+//   hyperliquid_updown   94    55.3    46.9   +8.4  +$10.77   0.35-0.50 pays; 0.25-0.30 loses
+//   eth_1h_updown       125    49.6    47.9   +1.7   +$6.09   0.35-0.50 pays; 0.30 band 0/7
+//   sniper               18    77.8    72.6   +5.2   +$5.58   small n, keep
+//   xrp_1h_updown         8    75.0    47.7  +27.3   +$2.43   small n, keep
+//   eth_updown           58    43.1    46.7   -3.6   -$0.32   YES 0/7 -$2.97; NO +$2.65
+//   hyperliquid_1h        8    12.5    39.2  -26.7   -$1.93   YES 0/8 -$1.93 (all of it)
+//   btc_1h_updown        43    39.5    49.6  -10.1   -$2.93   YES 0/3; 0.45-0.50 -$1.80
+//   all_no_markets      133    40.6    48.9   -8.3   -$9.41   0.35-0.40 +$1.00; 0.40+ all lose
+//   certainty           212    76.4    74.7   +1.7  -$40.73   qty<=4 +$13.09, qty>=5 -$53.82
+//   maker_harvester     269    36.4    48.6  -12.1  -$24.11   retired
+//   lottery             153    79.7    84.2   -4.4  -$43.74   retired
+//
+// THE CERTAINTY LINE IS THE MOST IMPORTANT ONE. A 76.4% win rate that BEATS its
+// 74.7% breakeven still lost $40.73 - because it bought 5+ contracts at a time
+// (-$53.82 on 108 trades) while the same lane made +$13.09 at 4 or fewer. It was
+// not a bad model; it was a bad SIZE. That is a knob, and it is now capped.
+// ---------------------------------------------------------------------------
+const BAND_OVERRIDES = Object.freeze({
+  btc_updown: Object.freeze({ min: 0.33, max: 0.49 }),
+  eth_updown: Object.freeze({ min: 0.30, max: 0.45, sides: Object.freeze(['NO']) }),
+  xrp_updown: Object.freeze({ min: 0.33, max: 0.49, skip: Object.freeze([[0.35, 0.40]]) }),
+  btc_1h_updown: Object.freeze({ min: 0.33, max: 0.45, sides: Object.freeze(['NO']) }),
+  eth_1h_updown: Object.freeze({ min: 0.33, max: 0.49 }),
+  hyperliquid_updown: Object.freeze({ min: 0.33, max: 0.49 }),
+  hyperliquid_1h_updown: Object.freeze({ min: 0.15, max: 0.49, sides: Object.freeze(['NO']) }),
+  all_no_markets: Object.freeze({ min: 0.30, max: 0.45 }),
+});
+// Sides a lane may never buy. A 0-for-N record on one side is not noise when the
+// side is structurally wrong for the horizon (a driftless gaussian pricing a
+// multi-hour move), which is what these lanes were doing.
+const NO_SIDES = Object.freeze({
+  eth_updown: Object.freeze(['YES']),
+  btc_1h_updown: Object.freeze(['YES']),
+  hyperliquid_1h_updown: Object.freeze(['YES']),
+});
+// UTC hours that lane's own settled record says lose (n >= 6 and <= -$2), on top
+// of the global trading-hours law. Lane-scoped because 05Z is +$1.41 for
+// eth_1h_updown and -$3.05 for xrp_updown - one global list cannot be right.
+const HOUR_BLOCK = Object.freeze({
+  certainty: Object.freeze([1, 3, 4, 22]),
+  all_no_markets: Object.freeze([6, 9, 17]),
+  xrp_updown: Object.freeze([5]),
+});
+// Hard contract ceilings where sizing, not selection, was the leak.
+const QTY_CAP = Object.freeze({
+  certainty: 2,          // qty<=4 +$13.09, qty>=5 -$53.82
+});
+
+function allowsSide(strategy, side) {
+  const banned = NO_SIDES[String(strategy || '')];
+  if (!banned) return true;
+  return banned.indexOf(String(side || '').toUpperCase()) < 0;
+}
+function hourBlockedFor(strategy, utcHour) {
+  const h = HOUR_BLOCK[String(strategy || '')];
+  if (!h) return false;
+  const hr = Number(utcHour);
+  return Number.isFinite(hr) && h.indexOf(hr) >= 0;
+}
+function qtyCapFor(strategy) {
+  const c = QTY_CAP[String(strategy || '')];
+  return Number.isFinite(c) ? c : null;
+}
+
 module.exports = {
-  VERSION: '2026-12-01.1',
-  CORE, BANDS, EDGE_FLOORS, DEFAULT_EDGE_FLOOR,
+  VERSION: '2026-12-01.2',
+  CORE, BANDS, BAND_OVERRIDES, NO_SIDES, HOUR_BLOCK, QTY_CAP,
+  EDGE_FLOORS, DEFAULT_EDGE_FLOOR,
   FEE_RATE, FEE_FLOOR,
   fee, breakeven, bandFor, minEdgeFor, check, paysAt,
+  allowsSide, hourBlockedFor, qtyCapFor,
 };

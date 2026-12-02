@@ -36,13 +36,23 @@ for (const r of rows) {
   const floor = law.minEdgeFor(r.strategy);
   const edge = r.edge_at_entry == null ? null : Number(r.edge_at_entry);
   const edgeOk = (edge == null) ? true : (edge >= floor);
-  if (v.ok && edgeOk) allowed.push(r);
-  else {
+  // third gate: the lane's own measured toxic hours (from `opened`)
+  const hr = String(r.opened || r.exit_timestamp || '').slice(11, 13);
+  const hourOk = !law.hourBlockedFor(r.strategy, hr);
+  if (v.ok && edgeOk && hourOk) {
+    // fourth gate: the law's contract ceiling. P&L is linear in quantity, so a
+    // capped ticket is scaled - it is an approximation, and it is labelled.
+    const cap = law.qtyCapFor(r.strategy);
+    const qty = Number(r.quantity) || 1;
+    const scaled = (cap != null && qty > cap) ? Number(r.pnl) * (cap / qty) : Number(r.pnl);
+    allowed.push({ ...r, pnl: scaled, _capped: (cap != null && qty > cap) });
+  } else {
     refused.push(r);
     let why;
     if (v.retired) why = 'RETIRED';
-    else if (!v.ok) why = 'price wall/floor';
-    else why = 'edge floor ' + floor;
+    else if (!v.ok) why = (v.side_banned ? 'side banned' : 'price wall/floor');
+    else if (!edgeOk) why = 'edge floor ' + floor;
+    else why = 'lane hour law ' + hr + 'Z';
     const key = (r.strategy || '?') + '  ' + why;
     byReason.set(key, (byReason.get(key) || 0) + Number(r.pnl || 0));
   }

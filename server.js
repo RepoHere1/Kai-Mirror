@@ -2386,12 +2386,29 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
     log('edge_law_refused', { lane: lane && lane.name, strategy: lane && lane.name, ticker: q && q.ticker, side, price, reason: lawV.reason });
     return null;
   }
+  // LANE-SCOPED HOUR LAW (2026-12-01): the global trading-hours list cannot be
+  // right for every lane - 05Z is +$1.41 for eth_1h_updown and -$3.05 for
+  // xrp_updown. Each lane carries its own measured toxic hours (edge_law.js).
+  if (EDGE_LAW.hourBlockedFor(lane && lane.name, new Date().getUTCHours())) {
+    const lh2 = laneState(lane.name);
+    lh2.skips++; lh2.last_skip = 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for this lane';
+    return null;
+  }
   // OPERATOR ORDER 2026-11-04: every order is at most $0.50. The old
   // Math.max(1, Math.floor(clip/price)) forced qty=1 whenever the price ALONE
   // exceeded the cap - that is exactly how a $0.61 KXBTC15M YES slipped through
   // on 2026-11-04. If no whole contract fits the cap, we SKIP, never force.
   const cap = effectiveClip();
   let qty = Math.floor(cap / price);
+  // QTY CAP (2026-12-01): some lanes lose to SIZE, not selection. certainty won
+  // 76.4% of its tickets and still lost $40.73, because the 5+ contract tickets
+  // cost -$53.82 while the same lane made +$13.09 at 4 or fewer. The law's cap is
+  // applied here, at the booking site, so no caller can size past it.
+  const lawQtyCap = EDGE_LAW.qtyCapFor(lane && lane.name);
+  if (lawQtyCap != null && qty > lawQtyCap) {
+    log('edge_law_qty_capped', { lane: lane && lane.name, ticker: q && q.ticker, wanted: qty, capped: lawQtyCap });
+    qty = lawQtyCap;
+  }
   // ALPHA GATE (Mirror port, 2026-11-07): dry runs the same measured verdict
   // engine as LIVE, in REPORT-CLAMP mode - refuted/unproven clamp paper size
   // to 1 contract (never block: dry is where proof is earned).
@@ -3303,6 +3320,16 @@ function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edg
   if (!lawSc.ok) {
     log('edge_law_refused', { strategy: (extra && extra.strategy) || 'scanner', ticker: market_id, side: (extra && extra.side) || '?', price: entry_price, reason: lawSc.reason });
     return { error: lawSc.reason };
+  }
+  // LANE-SCOPED HOUR + QTY LAW (2026-12-01), same booking-site doctrine.
+  const lawStrategy = (extra && extra.strategy) || 'scanner';
+  if (EDGE_LAW.hourBlockedFor(lawStrategy, new Date().getUTCHours())) {
+    return { error: 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for ' + lawStrategy };
+  }
+  const scQtyCap = EDGE_LAW.qtyCapFor(lawStrategy);
+  if (scQtyCap != null && quantity > scQtyCap) {
+    log('edge_law_qty_capped', { strategy: lawStrategy, ticker: market_id, wanted: quantity, capped: scQtyCap });
+    quantity = scQtyCap;
   }
   const mode = state.mode;
   const book = state.scanner_book[mode];
@@ -4963,6 +4990,9 @@ async function runCertaintyPass() {
   // TRADING-HOURS LAW (2026-11-08): evidence above still records; only DRY
   // ENTRIES are refused in toxic hours (detective: 21Z/23Z negative cells).
   if (hourBlockedUtc()) { ls.skips++; ls.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; return; }
+  // LANE HOUR LAW (2026-12-01): certainty's own settled record loses in 01Z
+  // (-$7.66), 03Z (-$4.49), 04Z (-$11.93 on n=21) and 22Z (-$11.50 on n=15).
+  if (EDGE_LAW.hourBlockedFor('certainty', new Date().getUTCHours())) { ls.skips++; ls.last_skip = 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for certainty'; return; }
   const busy = new Set(open.map(p => p.market_id));
   const tried = cfg._tried || (cfg._tried = {});
   for (const c of tradable) {
@@ -5100,6 +5130,9 @@ async function runAllNoPass() {
   // TRADING-HOURS LAW: evidence keeps recording, entries do not fire in a
   // proven-toxic UTC hour (same law the other lanes obey).
   if (hourBlockedUtc()) { ls.skips++; ls.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; return; }
+  // LANE HOUR LAW (2026-12-01): the old lane lost in 06Z (-$3.44), 09Z (-$3.80)
+  // and 17Z (-$2.96) on its own settled rows.
+  if (EDGE_LAW.hourBlockedFor('all_no_markets', new Date().getUTCHours())) { ls.skips++; ls.last_skip = 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for all_no_markets'; return; }
 
   let scan;
   try { scan = await scanCertaintyCandidates(cfg); }
