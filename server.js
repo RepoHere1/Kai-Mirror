@@ -737,6 +737,14 @@ const LANES = [
   // ALL NO MARKETS retired 2026-11-26. Its winning rules were mined into the
   // per-lane band policy below; the lane, its scanner, its page and its API are
   // gone. certainty/sniper/lottery keep booking into the neutral scanner book.
+  // ALL NO MARKETS - REBUILT 2026-12-01 (operator order: "TURN ALL NO ON FULL
+  // BLAST IN DRY ONLY"). The 2026-11-26 retirement is reversed by a DIFFERENT
+  // lane than the one that was deleted: same thesis (buy the NO side across all
+  // markets), but the certainty engine's pessimistic probability instead of the
+  // brain's optimism, a 5c margin floor, and edge_law.js's 0.15-0.49 price wall.
+  // It is a SCANNER lane (no series), like certainty: engineTick skips it and
+  // runAllNoPass owns its ticks, skips, heartbeats and entries.
+  { name: 'all_no_markets', label: 'ALL NO (all markets, DRY)', series: null, seriesList: [], spot: null, asset: null, horizon: 'allno' },
   { name: 'certainty', label: 'CERTAINTY (near-expiry)', series: null, seriesList: [], spot: null, asset: null, horizon: 'certainty' },
 ];
 const LANE_BY_NAME = new Map(LANES.map(l => [l.name, l]));
@@ -1037,7 +1045,10 @@ function loadState() {
   try { cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { cfg = null; }
   if (cfg && cfg.runtime) {
     base.runtime = Object.assign(base.runtime, cfg.runtime);
-    delete base.runtime.all_no;
+    // ALL NO CONFIG IS KEPT (2026-12-01): this used to `delete base.runtime.all_no`
+    // because the lane was retired. It is back, so its knobs (margin floor,
+    // concurrency, price cap) must survive the merge - and allNoCfg() still
+    // law-clamps every one of them, so a bad edit can only tighten the lane.
     // C0 (crowd brain 2026-11-16): version-controlled LANE knobs. Per-lane
     // shallow merge - a config knob never wipes a lane's other settings, and
     // the config value always wins over whatever state.json happens to carry
@@ -1052,9 +1063,10 @@ function loadState() {
       }
     }
   }
-  // Retired lane config must not survive a state.json merge either.
+  // Retired lane CONFIG must not survive a state.json merge, but the lane itself
+  // is back (2026-12-01): its running flag lives in base.lanes.all_no_markets and
+  // must persist, or the operator's toggle would be erased on every boot.
   if (base.lane_configs) delete base.lane_configs.all_no_markets;
-  if (base.lanes) delete base.lanes.all_no_markets;
   base.state_source = source;
   base.safe_mode = (source === 'none');
   if (base.safe_mode) {
@@ -4840,8 +4852,12 @@ async function scanCertaintyCandidates(cfgIn) {
   }
   // ---- STAGE 2 (parallel, capped): fresh quotes for the strongest ------
   quoted.sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
-  if (quoted.length > 8) out.notes.push(quoted.length + ' z-survivors, quoting strongest 8');
-  const top = quoted.slice(0, 8);
+  // QUOTE BREADTH (2026-12-01): the ALL NO lane wants the whole board, not the
+  // top 8 - it is buying the NO side of EVERY market, so starving it to 8
+  // quotes starves its entire thesis. certainty keeps the 8 default.
+  const maxQuotes = Math.max(1, Math.min(Number(cfg.max_quotes) || 8, 24));
+  if (quoted.length > maxQuotes) out.notes.push(quoted.length + ' z-survivors, quoting strongest ' + maxQuotes);
+  const top = quoted.slice(0, maxQuotes);
   // WHALE SCANNER FEED (order #4): the strongest-|z| rungs are exactly where
   // the big prints happen in the last minutes - hand the tickers to the
   // whale-print logger without it costing another scan.
@@ -4859,7 +4875,13 @@ async function scanCertaintyCandidates(cfgIn) {
     }
     const tau2 = (new Date(qq.close_time).getTime() - Date.now()) / 1000;
     const cands = certainty.buildCandidates({ q: qq, spot: item.spot, tau: tau2, perSecVol: item.perSec, points: item.points }, cfg);
-    const best = certainty.bestCandidate(cands);
+    // SIDE FORCING (2026-12-01, ALL NO lane): a caller may demand one side. The
+    // ALL NO lane exists to take the NO side of EVERY market, so "best margin"
+    // would silently let it buy YES whenever YES scored higher - the exact
+    // opposite of its thesis. Default null keeps the certainty lane unchanged.
+    const best = cfg.force_side
+      ? (cands.find(c => c.side === cfg.force_side) || null)
+      : certainty.bestCandidate(cands);
     if (!best) continue;
     best.asset = item.asset;
     best.perSecVol = item.perSec;
@@ -5012,6 +5034,127 @@ async function runCertaintyPass() {
     if (open.length + 1 >= certCapNow) break;
   }
 }
+// ---------------------------------------------------------------------------
+// ALL NO MARKETS - REBUILT AS A REAL DRY LANE (2026-12-01, operator order:
+// "TURN ALL NO ON FULL BLAST IN DRY ONLY").
+//
+// HISTORY, because it matters: the original lane was deleted on 2026-11-26 and
+// its config/state stripped at load. It had lost -$9.41 over 133 settled trades
+// at a 40.6% win rate against a 48.9% breakeven - it was not unlucky, it was
+// buying 0.45-0.65 NO on a 0.0003 "edge". This rebuild is NOT that lane:
+//   * it reuses the certainty engine's PESSIMISTIC probability (widened vol,
+//     index-basis haircut) instead of the brain's optimism,
+//   * it is hard-clamped by edge_law.js (0.15-0.49 only - the zone where the
+//     settled money is +$30.84 versus -$100.43 above 0.50),
+//   * and its margin floor is 5c, the lane's own measured shortfall.
+// DRY ONLY: it books into the neutral scanner book, which is paper.
+// ---------------------------------------------------------------------------
+function allNoCfg() {
+  const c = (state.runtime && state.runtime.all_no) || {};
+  const cfg = Object.assign({}, certainty.DEFAULTS, {
+    enabled: true,
+    min_prob: 0.55,          // NO at a CHEAP price does not need 90% probability
+    max_price: 0.49,         // EDGE LAW wall
+    min_margin: 0.05,        // this lane's measured shortfall (-8.3pp)
+    min_tau_sec: 20,
+    max_tau_sec: 900,
+    min_z: 1.5,              // the old lane priced rungs with no distance at all
+    max_qty: 1,
+    max_concurrent: 10,      // "full blast" = breadth, not size
+    cooldown_ms: 60000,
+    max_quotes: 16,          // quote the wide board: this lane buys NO on ALL markets
+    require_empirical: false,
+    vol_multiplier: 1.8,     // pessimistic, same as certainty
+    force_side: 'NO',
+  }, c);
+  // LAW CLAMPS: operator config may only TIGHTEN these, never loosen them.
+  cfg.max_price = Math.min(Number(cfg.max_price) || 0.49, 0.49);
+  cfg.min_prob = Math.max(Number(cfg.min_prob) || 0.55, 0.55);
+  cfg.min_margin = Math.max(Number(cfg.min_margin) || 0.05, EDGE_LAW.minEdgeFor('all_no_markets'), 0.05);
+  cfg.max_concurrent = Math.max(1, Math.min(Number(cfg.max_concurrent) || 10, 20));
+  cfg.max_qty = Math.max(1, Math.min(Number(cfg.max_qty) || 1, 3));
+  cfg.force_side = 'NO';     // the lane's entire identity
+  cfg.enabled = c.enabled !== false;
+  return cfg;
+}
+
+async function runAllNoPass() {
+  const ls = laneState('all_no_markets');
+  if (!ls.running) return;                        // OPERATOR LAW: only the operator starts a lane
+  ls.heartbeat = new Date().toISOString();
+  ls.last_tick = ls.heartbeat;
+  const cfg = allNoCfg();
+  if (!cfg.enabled) { ls.skips++; ls.last_skip = 'all_no disabled in config'; return; }
+  const book = state.scanner_book[state.mode];
+  if (!book) return;
+
+  // CAP RELIEF (same 26h rule as certainty): a corpse with no result must not
+  // wedge the lane at max_concurrent forever.
+  const open = (book.positions || []).filter(p => {
+    if (p.strategy !== 'all_no_markets' || p.status !== 'resting') return false;
+    const exp = p.expiration ? new Date(p.expiration).getTime() : 0;
+    if (exp && (Date.now() - exp) > 26 * 3600 * 1000) return false;
+    return true;
+  });
+  if (open.length >= cfg.max_concurrent) { ls.skips++; ls.last_skip = 'max concurrent (' + open.length + '/' + cfg.max_concurrent + ')'; return; }
+  // TRADING-HOURS LAW: evidence keeps recording, entries do not fire in a
+  // proven-toxic UTC hour (same law the other lanes obey).
+  if (hourBlockedUtc()) { ls.skips++; ls.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z'; return; }
+
+  let scan;
+  try { scan = await scanCertaintyCandidates(cfg); }
+  catch (e) { ls.skips++; ls.last_skip = 'scan failed: ' + String(e.message || e).slice(0, 120); return; }
+  ls.last_scan = { at: scan.at, scanned: scan.scanned, candidates: scan.candidates.length };
+
+  // Record what we SAW either way - a refused candidate is free evidence.
+  for (const c of scan.candidates.slice(0, 20)) {
+    try { FACTS.certaintyRecord({ ticker: c.ticker, side: c.side, prob: c.prob, price: c.price, fee: c.fee, margin: c.margin, tau: c.tau, z: c.z, asset: c.asset, traded: c.ok ? 1 : 0, reason: c.reason }); } catch (e) { }
+  }
+
+  const tradable = scan.candidates.filter(c => c.ok && c.side === 'NO');
+  if (!tradable.length) {
+    // OBSERVABILITY (2026-12-01): a lane that says only "no candidate" is
+    // unfalsifiable. Publish the actual refusal reasons so the operator can see
+    // whether the wall, the margin floor or the distance gate is doing the work.
+    const why = (scan.seen || []).filter(s => s && s.why).slice(0, 3)
+      .map(s => (s.ticker || '?').split('-').slice(0, 2).join('-') + ': ' + s.why).join(' | ');
+    ls.skips++;
+    ls.last_skip = 'no NO candidate (' + scan.scanned + ' markets scanned)' + (why ? ' :: ' + why : '');
+    return;
+  }
+  const busy = new Set(open.map(p => p.market_id));
+  const tried = cfg._tried || (cfg._tried = {});
+  for (const c of tradable) {
+    if (busy.has(c.ticker)) continue;
+    if (tried[c.ticker] && Date.now() - tried[c.ticker] < cfg.cooldown_ms) continue;
+    tried[c.ticker] = Date.now();
+    // Re-verify at the moment of the order: trade the ask we can actually pay.
+    const q = await quoteForTicker(c.ticker);
+    if (!q || q.facts_ok === false) { ls.skips++; ls.last_skip = 'facts refused at order time'; continue; }
+    const tau = (new Date(q.close_time).getTime() - Date.now()) / 1000;
+    const cands = certainty.buildCandidates({ q, spot: c.spot, tau, perSecVol: c.perSecVol, points: spot[c.asset] ? spot[c.asset].points : null }, cfg);
+    const best = cands.find(x => x.side === 'NO') || null;
+    if (!best || !best.ok) { ls.skips++; ls.last_skip = 're-verify refused: ' + (best ? best.reason : 'no NO candidate'); continue; }
+    // THE LAW, restated at the moment of payment.
+    const law = EDGE_LAW.check('all_no_markets', 'NO', best.price);
+    if (!law.ok) { ls.skips++; ls.last_skip = law.reason; log('edge_law_refused', { lane: 'all_no_markets', ticker: best.ticker, side: 'NO', price: best.price, reason: law.reason }); continue; }
+    const qty = Math.max(1, Math.min(cfg.max_qty, Math.floor(effectiveClip() / best.price)));
+    const fee = Number((qty * certainty.feePerContract(best.price, cfg.fee_rate)).toFixed(4));
+    const res = createScannerEntry(best.ticker, best.price, qty, best.prob, best.margin, 0, null, null, 1, q.close_time, {
+      strategy: 'all_no_markets', side: 'NO', spot_product: c.asset,
+      strike: best.strike, sigma: c.perSecVol, fee_entry_override: fee,
+    });
+    if (res && res.ok) {
+      ls.last_edge = best.margin;
+      busy.add(best.ticker);
+      log('all_no_entry', { market_id: best.ticker, side: 'NO', px: best.price, prob: best.prob, margin: best.margin, tau: Math.round(tau), z: best.z, qty, fee, asset: c.asset });
+    } else if (res && res.error) {
+      ls.last_skip = 'entry refused: ' + res.error;
+    }
+    if (open.length + 1 >= cfg.max_concurrent) break;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // TRADING-HOURS LAW (2026-11-08) — detective own-db evidence: hours 21Z and
 // 23Z are toxic expectancy cells; 07Z/09Z the positive ones. Dry entries in
@@ -6355,6 +6498,9 @@ async function boot() {
   // THE CERTAINTY LANE scans on its own clock (the window is only minutes
   // wide) and NEVER posts a real order in the lab - it is paper only.
   setInterval(() => { runCertaintyPass().catch(() => { }); }, 5000);
+  // ALL NO (2026-12-01): its own timer, independent of every other lane, so a
+  // slow certainty scan can never starve it (the 429-wedge lesson).
+  setInterval(() => { runAllNoPass().catch((e) => { try { log('all_no_pass_error', { error: String((e && e.message) || e).slice(0, 240) }); } catch (x) { } }); }, 10000);
   // NEW SUBSYSTEM CLOCKS (operator order 2026-11-14 "do 1 through 7"):
   // lottery far-rung scanner, cross-book arb logger, whale-print logger.
   // OOM LAW: each has its own busy flag - a pass may never overlap-pile.
