@@ -96,6 +96,108 @@ function Line([string]$color, [string]$text) {
   Write-Host $text -ForegroundColor $color
 }
 
+# THE MONEY ON AN ENTRY (ported from the LIVE tape, 2026-12-01): a contract bought at
+# price p, quantity q pays q*(1-p) if it settles for the side and costs q*p if not.
+#   risk -$3.55 / win +$1.45
+function StakeTxt($row) {
+  $c = $null
+  if ($null -ne $row.cost) { try { $c = [double]$row.cost } catch { $c = $null } }
+  if ($null -eq $c -or $c -le 0) {
+    try { $c = [double]$row.quantity * [double]$row.entry_price } catch { $c = $null }
+  }
+  if ($null -eq $c -or $c -le 0) { return 'stake ?' }
+  return ("stake `${0}" -f ('{0:0.00}' -f [Math]::Round($c, 2)))
+}
+function OutcomeTxt($row) {
+  $q = 0.0; $p = 0.0
+  try { $q = [double]$row.quantity; $p = [double]$row.entry_price } catch { }
+  if ($q -le 0 -or $p -le 0) { return 'risk ? / win ?' }
+  $risk = $null
+  if ($null -ne $row.cost) { try { $risk = [double]$row.cost } catch { $risk = $null } }
+  if ($null -eq $risk -or $risk -le 0) { $risk = $q * $p }
+  $win = $q - $risk
+  return ("risk -`${0} / win +`${1}" -f ('{0:0.00}' -f $risk), ('{0:0.00}' -f $win))
+}
+
+# ---------------------------------------------------------------------------
+# TRUE COLOUR FOR NEW OPENS (2026-12-01, operator: "make whatever colour this is on
+# ENTER bright orange for all new open trades ... not brown").
+#
+# THE DEFECT. This tape could only use the 16-colour console palette, and that palette
+# HAS NO ORANGE: "DarkYellow" is (128,128,0) - OLIVE, which a warm TN panel (the
+# operator's Samsung SA300) renders as BROWN - and "Yellow" is (255,255,0), pure
+# yellow. ENTER was painted with a colour that was never orange, so the panel turned it
+# brown. The palette is the defect, not the choice of entry within it.
+#
+# The console does 24-bit colour once virtual-terminal processing is on, so this turns
+# VT on and emits #FFA500 - full-luminance orange. Luminance is the axis that survives
+# this panel; a darker orange (#FF6600 = 255,102,0) picks up green leakage and slides to
+# brown, the same finding recorded in the dashboard colour notes. Falls back to Yellow.
+$script:VT_ON = $false
+try {
+  if (-not ('KaiVT.Native' -as [type])) {
+    Add-Type -Namespace KaiVT -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
+public static extern System.IntPtr GetStdHandle(int nStdHandle);
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
+public static extern bool GetConsoleMode(System.IntPtr hConsoleHandle, out uint lpMode);
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
+public static extern bool SetConsoleMode(System.IntPtr hConsoleHandle, uint dwMode);
+'@
+  }
+  $hStdOut = [KaiVT.Native]::GetStdHandle(-11)
+  $vtMode = [uint32]0
+  if ([KaiVT.Native]::GetConsoleMode($hStdOut, [ref]$vtMode)) {
+    [void][KaiVT.Native]::SetConsoleMode($hStdOut, ($vtMode -bor 0x0004))   # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    $script:VT_ON = $true
+  }
+} catch { $script:VT_ON = $false }
+
+# PALETTE FALLBACK - VT-INDEPENDENT. If VT is refused (old conhost, redirected handle,
+# ISE, some hosts) the only colour mechanism left is the 16-entry console palette, so we
+# REDEFINE its "Yellow" entry (index 14) to #FFA500. SetConsoleScreenBufferInfoEx exists
+# on every Windows console, so the fallback is genuine orange, never olive/brown. That is
+# the monitor defect itself: the tape was asking the palette for a colour the palette does
+# not contain.
+$script:PALETTE_ORANGE = $false
+try {
+  if (-not ('KaiVT.Pal' -as [type])) {
+    Add-Type -Namespace KaiVT -Name Pal -MemberDefinition @'
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct COORD { public short X; public short Y; }
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct SMALL_RECT { public short Left; public short Top; public short Right; public short Bottom; }
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct INFOEX {
+  public uint cbSize; public COORD dwSize; public COORD dwCursorPosition; public ushort wAttributes;
+  public SMALL_RECT srWindow; public COORD dwMaximumWindowSize; public ushort wPopupAttributes;
+  public int bFullscreenSupported;
+  [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValArray, SizeConst=16)] public uint[] ColorTable;
+}
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern System.IntPtr GetStdHandle(int n);
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern bool GetConsoleScreenBufferInfoEx(System.IntPtr h, ref INFOEX i);
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern bool SetConsoleScreenBufferInfoEx(System.IntPtr h, ref INFOEX i);
+'@
+  }
+  $hPal = [KaiVT.Pal]::GetStdHandle(-11)
+  $bi = New-Object KaiVT.Pal+INFOEX
+  $bi.ColorTable = New-Object 'uint32[]' 16
+  $bi.cbSize = [uint32][System.Runtime.InteropServices.Marshal]::SizeOf($bi)
+  if ([KaiVT.Pal]::GetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) {
+    $bi.ColorTable[14] = 0x0000A5FF          # #FFA500 as 0x00BBGGRR
+    if ([KaiVT.Pal]::SetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) { $script:PALETTE_ORANGE = $true }
+  }
+} catch { $script:PALETTE_ORANGE = $false }
+$script:ORANGE = ([char]27) + '[38;2;255;165;0m'      # #FFA500 full-luminance orange
+$script:COLOR_RESET = ([char]27) + '[0m'
+function LineOrange([string]$text) {
+  $stamp = "[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag
+  # Path 1: true 24-bit (VT on). Path 2: the palette entry was redefined to #FFA500, so
+  # "Yellow" IS orange. Path 3: neither worked - still print the line rather than lose it.
+  if ($script:VT_ON) { Write-Host ($stamp + $script:ORANGE + $text + $script:COLOR_RESET) }
+  else { Write-Host ($stamp + $text) -ForegroundColor Yellow }
+}
+
 # Seed known state so the tape doesn't replay history on startup.
 $seed = Snap
 if ($seed) {
@@ -155,7 +257,7 @@ while ($true) {
     foreach ($p in @($nb.open_rows)) {
       if (-not $knownOpen[$p.id]) {
         $knownOpen[$p.id] = $true
-        Line 'Yellow' ("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4))
+        LineOrange (("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}  {6}  {7}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4), (OutcomeTxt $p), (StakeTxt $p)))
       }
     }
     # REPLAY GUARD (2026-11-29). A restart, a re-base, or a book moved between stores
