@@ -19,7 +19,7 @@ const law = require('../edge_law');
 const dbFile = process.argv[2] || path.join(__dirname, '..', 'trading.db');
 const db = new DatabaseSync(dbFile, { readOnly: true });
 
-const rows = db.prepare("SELECT strategy, side, entry_price, pnl, quantity, exit_reason FROM trades WHERE exit_reason='settled'").all();
+const rows = db.prepare("SELECT strategy, side, entry_price, pnl, quantity, exit_reason, opened, exit_timestamp, edge_at_entry FROM trades WHERE exit_reason='settled'").all();
 
 const money = (n) => (n < 0 ? '-$' : '+$') + Math.abs(n).toFixed(2);
 const sum = (rs) => rs.reduce((a, r) => a + Number(r.pnl || 0), 0);

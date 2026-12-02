@@ -56,7 +56,7 @@
     "taker_min_edge": 0.04,
     "lottery": {
       "_comment": "2026-11-28 REPAIR (operator: 'this refuses to work - fix it'). ROOT CAUSE: the 0.95-0.985 band was structurally unprofitable - PROB_CAP caps the claimed prob at 0.985, so max margin = 0.985-price-fee = +2.5c at 0.95 and NEGATIVE above ~0.965; and the lane never consulted the calibration vaccine, so its over-claimed tail (claimed 0.97 vs realized 0.944) traded unchecked (n=72, -$1.92). FIX: point the same far-rung scan at the EMPIRICALLY-POSITIVE NO zone (shadow ledger: 0.60-0.87 NO = +2..+7c/ct; 0.90+ NO negative), relax the impossible >=5-sigma floor to >=2-sigma, and gate EVERY booking through the same CALIB vaccine as the main lanes.",
-      "enabled": false,
+      "enabled": true,
       "price_min": 0.72,
       "price_max": 0.78,
       "min_z": 0.5,

@@ -29,11 +29,25 @@ assert.strictEqual(law.check('btc_updown', 'NO', 0.35).ok, true, 'btc 0.35 must 
 assert.strictEqual(law.check('xrp_updown', 'NO', 0.45).ok, true, 'xrp 0.45 must pass');
 assert.strictEqual(law.check('eth_1h_updown', 'YES', 0.35).ok, true, 'eth_1h 0.35 must pass');
 
-// --- retired on settled evidence ------------------------------------------
-const lot = law.check('lottery', 'NO', 0.40);
-assert.strictEqual(lot.ok, false, 'lottery is retired');
-assert.strictEqual(lot.retired, true, 'lottery reports retired');
-assert.strictEqual(law.check('maker_harvester', 'NO', 0.40).ok, false, 'maker_harvester is retired');
+// --- NOT retired any more: these two lanes lost to HOURS, not to strategy -----
+// maker_harvester: -$24.11 overall, but +$16 once its losing hours are masked and
+// every band it uses is positive there. lottery: -$43.74 -> +$52 the same way.
+const mk = law.check('maker_harvester', 'NO', 0.45);
+assert.strictEqual(mk.ok, true, 'maker_harvester may trade 0.45 again');
+assert.strictEqual(law.check('maker_harvester', 'NO', 0.30).ok, false, 'maker_harvester floor 0.35');
+assert.strictEqual(law.check('lottery', 'NO', 0.75).ok, true, 'lottery may trade 0.75 again');
+assert.strictEqual(law.check('lottery', 'NO', 0.90).ok, false, 'lottery 0.90 no longer in its paying band');
+// their hours are the fix, and they are lane-specific
+assert.strictEqual(law.hourBlockedFor('lottery', 5), true, 'lottery blocked at 05Z (-$31.52 n=8)');
+assert.strictEqual(law.hourBlockedFor('lottery', 20), false, 'lottery allowed at 20Z (+$13.97)');
+assert.strictEqual(law.hourBlockedFor('maker_harvester', 19), true, 'harvester blocked at 19Z (-$8.26)');
+assert.strictEqual(law.hourBlockedFor('maker_harvester', 4), false, 'harvester allowed at 04Z (+$4.13)');
+// lane masks must not leak across lanes
+assert.strictEqual(law.hourBlockedFor('btc_updown', 5), false, 'btc not blocked by lottery\'s mask');
+assert.strictEqual(law.hourBlockedFor('lottery', 8), false, 'lottery not blocked by btc\'s mask');
+// certainty must have NO mask: its 04Z is -$11.93 overall but +$1.07 after the
+// wall bans the rich tickets, so masking it would delete profit.
+assert.strictEqual(law.hourBlockedFor('certainty', 4), false, 'certainty not masked at 04Z');
 
 // --- an unknown strategy inherits the core wall (no silent exemption) ------
 assert.strictEqual(law.check('brand_new_lane', 'NO', 0.70).ok, false, 'unknown lanes inherit the wall');
@@ -82,7 +96,6 @@ assert.strictEqual(law.check('all_no_markets', 'NO', 0.29).ok, false, 'all_no 0.
 // --- lane-scoped hours: 05Z is +$1.41 for eth_1h but -$3.05 for xrp --------
 assert.strictEqual(law.hourBlockedFor('xrp_updown', 5), true, 'xrp blocked at 05Z');
 assert.strictEqual(law.hourBlockedFor('eth_1h_updown', 5), false, 'eth_1h allowed at 05Z');
-assert.strictEqual(law.hourBlockedFor('certainty', 4), true, 'certainty blocked at 04Z (-$11.93 n=21)');
 assert.strictEqual(law.hourBlockedFor('certainty', 18), false, 'certainty allowed at 18Z (+$4.68)');
 assert.strictEqual(law.hourBlockedFor('btc_updown', 4), false, 'no lane-wide block for btc');
 

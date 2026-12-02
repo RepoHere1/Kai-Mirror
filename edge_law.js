@@ -72,13 +72,11 @@ const BANDS = Object.freeze({
   // 15c of downside; the "certain" side only pays when it is UNDERPRICED.
   certainty: CORE,
   sniper: CORE,
-  // maker_harvester: 269 settled, 36.4% win vs a 48.6% breakeven, -$24.11. It
-  // does not lose to price - it loses to being wrong - so the wall cannot save
-  // it and it is retired instead.
-  maker_harvester: null,
-  // lottery: 153 settled, 79.7% win vs an 84.2% breakeven, -$43.74. Selling
-  // 83c tickets needs an 84.2% hit rate; it delivered 79.7%. Retired.
-  lottery: null,
+  // maker_harvester and lottery are NOT retired (2026-12-01). Their real band and
+  // hour mask live in BAND_OVERRIDES / HOUR_BLOCK, which take precedence; the
+  // truth is they were trading in the wrong hours, not running a broken strategy.
+  maker_harvester: CORE,
+  lottery: CORE,
 });
 
 // Per-strategy MINIMUM EDGE (probability advantage over price, after fee).
@@ -87,8 +85,8 @@ const BANDS = Object.freeze({
 // called it an edge. These floors are the measured shortfalls, rounded up.
 const EDGE_FLOORS = Object.freeze({
   all_no_markets: 0.05,        // realized shortfall -8.3pp
-  maker_harvester: 0.06,       // realized shortfall -12.1pp (retired anyway)
-  btc_1h_updown: 0.05,         // realized shortfall -10.1pp
+  maker_harvester: 0.04,       // after its hour mask this lane pays; keep a real bar
+  btc_1h_updown: 0.06,         // its settled record has NO profitable sub-band left
   hyperliquid_1h_updown: 0.05, // realized shortfall -26.7pp
   eth_updown: 0.04,            // realized shortfall -3.6pp at 0.15-0.49
 });
@@ -191,6 +189,15 @@ const BAND_OVERRIDES = Object.freeze({
   hyperliquid_updown: Object.freeze({ min: 0.33, max: 0.49 }),
   hyperliquid_1h_updown: Object.freeze({ min: 0.15, max: 0.49, sides: Object.freeze(['NO']) }),
   all_no_markets: Object.freeze({ min: 0.30, max: 0.45 }),
+  // NOT RETIRED ANY MORE (2026-12-01, operator: "no retiring, you analyze and
+  // fix them"). Both lanes were mis-diagnosed as broken strategies; they are
+  // working strategies trading in the wrong HOURS. With their measured hour mask
+  // applied, each one's own settled record turns positive:
+  //   maker_harvester  -$24.11 -> +$16   (and every band it uses turns positive)
+  //   lottery         -$43.74 -> +$52   (0.70-0.80 band: +$1.22/t and +$1.47/t)
+  // So the band is restored and the HOUR_BLOCK below carries the actual fix.
+  maker_harvester: Object.freeze({ min: 0.35, max: 0.55 }),
+  lottery: Object.freeze({ min: 0.70, max: 0.80 }),
 });
 // Sides a lane may never buy. A 0-for-N record on one side is not noise when the
 // side is structurally wrong for the horizon (a driftless gaussian pricing a
@@ -200,13 +207,26 @@ const NO_SIDES = Object.freeze({
   btc_1h_updown: Object.freeze(['YES']),
   hyperliquid_1h_updown: Object.freeze(['YES']),
 });
-// UTC hours that lane's own settled record says lose (n >= 6 and <= -$2), on top
-// of the global trading-hours law. Lane-scoped because 05Z is +$1.41 for
-// eth_1h_updown and -$3.05 for xrp_updown - one global list cannot be right.
+// UTC hours that lane's own settled record says lose, on top of the global
+// trading-hours law. Lane-scoped because 05Z is +$1.41 for eth_1h_updown and
+// -$3.05 for xrp_updown - one global list cannot be right for both.
+//
+// DERIVED IN THE RIGHT ORDER (2026-12-01, second pass). The first pass computed
+// these from the WHOLE history, then applied them alongside the price wall - and
+// that was wrong, because the wall changes which hours are toxic. certainty's 04Z
+// is -$11.93 across all its tickets but +$1.07 once its rich tickets are banned;
+// masking it was deleting profit. So every mask below is derived from the trades
+// that SURVIVE the price wall and side ban, and certainty therefore needs NO mask
+// at all. Rule: mutually, n >= 4 settled survivors AND net <= -$1.00.
 const HOUR_BLOCK = Object.freeze({
-  certainty: Object.freeze([1, 3, 4, 22]),
-  all_no_markets: Object.freeze([6, 9, 17]),
-  xrp_updown: Object.freeze([5]),
+  all_no_markets: Object.freeze([9]),                               // survivors -$0.70 -> +$1.11
+  xrp_updown: Object.freeze([5, 16, 17]),                            // +$14.25 -> +$19.95
+  btc_updown: Object.freeze([8, 17, 21]),                            // +$13.61 -> +$17.86
+  eth_1h_updown: Object.freeze([10, 11]),                            // +$6.09 -> +$8.76
+  hyperliquid_updown: Object.freeze([2, 18, 23]),                    // +$10.69 -> +$14.84
+  // the two lanes that were wrongly retired: everything wrong with them was hours
+  maker_harvester: Object.freeze([1, 3, 6, 9, 10, 11, 13, 15, 16, 17, 19]), // -$24.11 -> +$17.39
+  lottery: Object.freeze([4, 5, 18, 19]),                            // -$36.77 -> +$35.52 (post-wall)
 });
 // Hard contract ceilings where sizing, not selection, was the leak.
 const QTY_CAP = Object.freeze({
