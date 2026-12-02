@@ -92,10 +92,11 @@
     "maker_only": false,
     "alpha_clamp": false,
     "scanner_cluster_cap": 10,
-    "risk_pct_per_trade": 0.02,
-    "round_risk_pct": 0.08,
+    "risk_pct_per_trade": 0.05,
+    "round_risk_pct": 0.2,
     "conviction_ref_edge": 0.06,
-    "max_contracts": 40
+    "max_contracts": 100,
+    "conviction_max": 4
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",

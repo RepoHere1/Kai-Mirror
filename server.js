@@ -1762,10 +1762,19 @@ function riskStakePlan(laneName, price, edge, close_time) {
   const roundPct = Number(rt.round_risk_pct) > 0 ? Number(rt.round_risk_pct) : 0.08;
   const refEdge = Number(rt.conviction_ref_edge) > 0 ? Number(rt.conviction_ref_edge) : 0.06;
   const maxContracts = Math.max(1, Number(rt.max_contracts) || 40);
+  const convMax = Number(rt.conviction_max) > 0 ? Number(rt.conviction_max) : 3;
+
+  // AGGRESSION THAT COMPOUNDS (2026-12-01, operator: "more aggressive = YES").
+  // The risk percentage is multiplied by equity/baseline, clamped 0.5x-2x: a book
+  // that is winning risks more of a bigger pile, a book in drawdown automatically
+  // risks less. That is aggression with a brake, not a bigger flat bet.
+  const baseline = Number(state.dry.starting_balance) || DRY_PAPER_STARTING_BALANCE || 1;
+  const growth = Math.min(2, Math.max(0.5, equity / Math.max(1, baseline)));
+  const effPct = perTradePct * growth;
 
   const e = Number.isFinite(Number(edge)) ? Math.max(0, Number(edge)) : 0;
-  const conv = Math.min(3, Math.max(0.25, e / refEdge));
-  const perTradeDollars = equity * perTradePct * conv;
+  const conv = Math.min(convMax, Math.max(0.25, e / refEdge));
+  const perTradeDollars = equity * effPct * conv;
 
   const roundRisk = (state.dry.positions || [])
     .filter(p => close_time && p.close_time === close_time)
@@ -1780,6 +1789,8 @@ function riskStakePlan(laneName, price, edge, close_time) {
     budget: Number(budget.toFixed(2)),
     conv: Number(conv.toFixed(2)),
     per_trade: Number(perTradeDollars.toFixed(2)),
+    growth: Number(growth.toFixed(2)),
+    eff_pct: Number((effPct * 100).toFixed(2)),
     round_room: Number(roundRoom.toFixed(2)),
     round_risk: Number(roundRisk.toFixed(2)),
     reason: qty >= 1
@@ -2291,7 +2302,10 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   bumpMarketEntry(pos.market_id);
   ls.heartbeat = new Date().toISOString();
   ls.last_series = q.series;
-  log('dry_open', { strategy: lane.name, market: pos.market_id, side, entry: price, qty, cost, fair: pos.fair_at_entry, edge: pos.edge_at_entry, source: pos.source, bid_at_entry, ask_at_entry });
+  log('dry_open', { strategy: lane.name, market: pos.market_id, side, entry: price, qty, cost, fair: pos.fair_at_entry, edge: pos.edge_at_entry, source: pos.source, bid_at_entry, ask_at_entry,
+    // STAKING TRACE (2026-12-01): every entry states WHY it is this size - the
+    // conviction multiple, the risk budget and the room left in this round.
+    conv: plan.conv, risk_budget: plan.per_trade, round_room: plan.round_room, risk_pct: plan.eff_pct });
   broadcast('strategy', lane.name + ' entry ' + side + ' ' + pos.market_id + ' @ ' + price);
   // Persist to SQLite
   persistPosition(pos);
