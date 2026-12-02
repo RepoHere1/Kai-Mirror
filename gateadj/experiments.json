@@ -1,0 +1,87 @@
+[
+  {
+    "id": "gates-2026-12-02",
+    "opened_at": "2026-12-02T18:44:00.000Z",
+    "registered_at": "2026-12-02T19:40:01.953Z",
+    "hypothesis": "Lowering 16 entry gates + fixing the heat denominator + declaring 2000 paper capital raises settled-trade throughput WITHOUT lowering expectancy per contract.",
+    "expect": "up",
+    "knobs": {
+      "min_edge": "0.0005",
+      "taker_min_edge": "0.001",
+      "min_kelly": "0.00005",
+      "entry_cooldown_sec": "8",
+      "loss_cooldown_sec": "30",
+      "min_tau_sec": "5",
+      "max_price": "0.97",
+      "min_price": "0.05",
+      "max_spread": "0.5",
+      "max_market_entries": "60",
+      "anti_stack_cap": "12",
+      "cluster_cap": "20",
+      "scanner_anti_stack": "8",
+      "scanner_cluster_cap": "20",
+      "lane_max_concurrent": "6",
+      "asset_window_cap": "6"
+    },
+    "before": {
+      "min_edge": "0.002",
+      "taker_min_edge": "0.005",
+      "min_kelly": "0.0002",
+      "entry_cooldown_sec": "30",
+      "loss_cooldown_sec": "120",
+      "min_tau_sec": "10",
+      "max_price": "0.92",
+      "min_price": "0.1",
+      "max_spread": "0.3",
+      "max_market_entries": "25",
+      "anti_stack_cap": "6",
+      "cluster_cap": "10",
+      "scanner_anti_stack": "4",
+      "scanner_cluster_cap": "10",
+      "lane_max_concurrent": "3",
+      "asset_window_cap": "3"
+    },
+    "note": "Batch change: cannot attribute to any single knob. Individual attribution is a follow-up experiment, not a claim.",
+    "baseline": {
+      "n": 1016,
+      "cpt": 0.04818372703412084,
+      "wr": 57.97244094488189,
+      "t": 3.2290895225551512
+    },
+    "status": "open",
+    "evals": [
+      {
+        "at": "2026-12-02T19:41:04.920Z",
+        "id": "gates-2026-12-02",
+        "n": 21,
+        "cpt": 0.04828571428571428,
+        "wr": 66.66666666666667,
+        "t": 0.48551893983134997,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.138,
+          "h2": 0.2176363636363636,
+          "agree": false
+        },
+        "delta_vs_baseline": 0.00010198725159343836
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-02T19:41:04.920Z",
+      "id": "gates-2026-12-02",
+      "n": 21,
+      "cpt": 0.04828571428571428,
+      "wr": 66.66666666666667,
+      "t": 0.48551893983134997,
+      "verdict": "insufficient",
+      "bar": 2,
+      "halves": {
+        "h1": -0.138,
+        "h2": 0.2176363636363636,
+        "agree": false
+      },
+      "delta_vs_baseline": 0.00010198725159343836
+    }
+  }
+]

@@ -1,0 +1,120 @@
+[
+  {
+    "opened_at": "2026-12-02T19:40:25.233Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T19:40:33.694Z",
+        "n": 268,
+        "cpt": -0.020071356498034484,
+        "t": -0.773511565395982,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "lottery-engine",
+    "claim": "The lottery lane (far-rung NO at 0.72-0.90) is the entire engine of the book.",
+    "where": {
+      "strategy": "lottery"
+    },
+    "note": "WIN_RATE_1 doctrine, 2026-11-29. Eradicated 2026-12-01 on a later sample."
+  },
+  {
+    "opened_at": "2026-12-02T19:40:25.233Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T19:40:33.981Z",
+        "n": 184,
+        "cpt": 0.004380519379584763,
+        "t": 0.14772137136060556,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "no-72-90",
+    "claim": "Buying NO at 0.72-0.90 pays, and that is where the whole edge lives.",
+    "where": {
+      "entry_price": {
+        "gte": 0.72,
+        "lte": 0.9
+      },
+      "side": "NO"
+    },
+    "note": "BAND_POLICY forbids this band for the main lanes; the doctrine said it was the money."
+  },
+  {
+    "opened_at": "2026-12-02T19:40:25.233Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T19:40:34.113Z",
+        "n": 69,
+        "cpt": 0.023478260869565223,
+        "t": 0.3995333496871104,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "cheap-sub-35",
+    "claim": "Buying contracts under 35c is stupid, because you lose most of them.",
+    "where": {
+      "entry_price": {
+        "lte": 0.35
+      }
+    },
+    "note": "Intuition claim: low win rate must mean negative expectancy."
+  },
+  {
+    "opened_at": "2026-12-02T19:40:25.233Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T19:40:33.725Z",
+        "n": 379,
+        "cpt": -0.07397933157431862,
+        "t": -3.3024259046617153,
+        "verdict": "refute"
+      }
+    ],
+    "id": "sub-4c-edge",
+    "claim": "Below 4c of calibrated edge the book loses money, so the vaccine floor must never go lower.",
+    "where": {
+      "edge_at_entry": {
+        "lt": 0.04
+      }
+    },
+    "note": "MY OWN VETO on 2026-12-02. Registered so my logic is judged by the same court as everything else."
+  },
+  {
+    "opened_at": "2026-12-02T19:40:25.233Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T19:40:34.001Z",
+        "n": 492,
+        "cpt": -0.0015550370184398664,
+        "t": -0.082432554811533,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "high-prob-90",
+    "claim": "Buying things the model rates above 90% is the overweight trap.",
+    "where": {
+      "fair_at_entry": {
+        "gte": 0.9
+      }
+    },
+    "note": "Doctrine claim about the 0.95+ zone."
+  },
+  {
+    "opened_at": "2026-12-02T19:40:25.233Z",
+    "verdicts": [
+      {
+        "at": "2026-12-02T19:40:34.119Z",
+        "n": 227,
+        "cpt": 0.0410367107195301,
+        "t": 1.3711845269251057,
+        "verdict": "leaning"
+      }
+    ],
+    "id": "yes-vs-no",
+    "claim": "NO side is the only side that pays.",
+    "where": {
+      "side": "YES"
+    },
+    "note": "Doctrine said YES overall +3.52c/ct beat NO +2.19c - the opposite. Test it."
+  }
+]

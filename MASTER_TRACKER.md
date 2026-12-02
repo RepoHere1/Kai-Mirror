@@ -982,3 +982,16 @@ unlike lottery's -2.42). Best: hyperliquid_updown +11.62, xrp_updown +8.12, btc_
 Worst with n>=30: btc_1h_updown -3.25 (n=65). Watch: price band 0.55-0.70 is **-9.54 c/ct**
 (n=79) while `band_policy.enabled` is false - the highest-value gate to re-enable if it holds.
 Run `node lane_evidence.js` (in KaiAnalyze) to re-derive; never trust these prose numbers.
+
+---
+
+> **GATEADJ (2026-12-02)** — every gate/bar change in this book now goes through a
+> pre-registered ledger with a mechanical verdict. Read `GATEADJ.md` before touching a
+> threshold. Run `node gateadj_run.js report` to see what is under test, and
+> `node gateadj_run.js null --key strategy` before crediting any lane with an edge.
+>
+> First rulings: `lottery-engine` and `no-72-90` **UNSTABLE** (the doctrine band did not
+> hold out of sample), `cheap-sub-35` **+2.35 c/ct at a 34.8% win rate** (moronic
+> success, queued for more sample), `sub-4c-edge` **REFUTED at −7.40 c/ct** (the vaccine
+> floor holds, and it held against me — I was the one who wanted it lowered).
+
