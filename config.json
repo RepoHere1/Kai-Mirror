@@ -1,13 +1,13 @@
 {
   "_comment": "LAB CONFIG - 2026-11-15 EVIDENCE FLIP: engine band moved to the proven winner zone 0.60-0.72 (settled: 0.6-0.7 = 80.3% wr, +$14.74, +0.194/ct, n=76; 0.4-0.6 convicted -$17). max_order_dollars raised to speed the sample rate.",
   "runtime": {
-    "clip": 3,
-    "min_edge": 0.015,
-    "max_price": 0.72,
-    "min_price": 0.4,
+    "clip": 20,
+    "min_edge": 0.002,
+    "max_price": 0.92,
+    "min_price": 0.1,
     "stop_loss": 0.2,
-    "max_exposure_pct": 0.95,
-    "max_position_pct": 0.5,
+    "max_exposure_pct": 0.99,
+    "max_position_pct": 0.95,
     "max_order_dollars": 2,
     "certainty": {
       "_comment": "HIGH WIN RATE LANE (relaxed for lab testing). C0 2026-11-16: min_z 3->2.5 and max_concurrent 10->12 - settled 95.45% wr (21/22, calib gap 1.5c) deserves more sample rate; feed-age gate 2000ms kept.",
@@ -19,8 +19,8 @@
       "max_tau_sec": 180,
       "min_z": 2.5,
       "max_qty": 25,
-      "max_concurrent": 16,
-      "cooldown_ms": 15000,
+      "max_concurrent": 30,
+      "cooldown_ms": 5000,
       "vol_multiplier": 1.2,
       "basis_pct": 0.0001,
       "fee_rate": 0.07,
@@ -46,19 +46,19 @@
         22
       ]
     },
-    "taker_min_edge": 0.04,
+    "taker_min_edge": 0.005,
     "lottery": {
       "_comment": "2026-11-28 REPAIR (operator: 'this refuses to work - fix it'). ROOT CAUSE: the 0.95-0.985 band was structurally unprofitable - PROB_CAP caps the claimed prob at 0.985, so max margin = 0.985-price-fee = +2.5c at 0.95 and NEGATIVE above ~0.965; and the lane never consulted the calibration vaccine, so its over-claimed tail (claimed 0.97 vs realized 0.944) traded unchecked (n=72, -$1.92). FIX: point the same far-rung scan at the EMPIRICALLY-POSITIVE NO zone (shadow ledger: 0.60-0.87 NO = +2..+7c/ct; 0.90+ NO negative), relax the impossible >=5-sigma floor to >=2-sigma, and gate EVERY booking through the same CALIB vaccine as the main lanes.",
       "enabled": true,
-      "price_min": 0.72,
-      "price_max": 0.9,
+      "price_min": 0.55,
+      "price_max": 0.85,
       "min_z": 0.5,
       "min_margin": 0.02,
       "vaccine_min_edge": 0.02,
       "min_tau_sec": 120,
-      "max_concurrent": 20,
-      "cooldown_ms": 900000,
-      "per_pass_quotes": 12
+      "max_concurrent": 30,
+      "cooldown_ms": 120000,
+      "per_pass_quotes": 20
     },
     "committee": {
       "_comment": "C5 crowd brain 2026-11-16: five LLM personas (kilo free tier) vote on certainty-gate survivors. <=10 conventions/hour, memoized per market per 30m. SHADOW LAW: papers committee:consensus/divergence rows - the LLM never orders, never sizes. A persona overclaiming >=8c over n>=50 is auto-benched 48h.",
@@ -69,17 +69,36 @@
     },
     "shadow_band": {
       "_comment": "2026-11-28 (operator: 'wire your shadow band in'): hard entry gate from the /api/shadow expectancy scoreboard. A (side, 5c price band) cell with >= min_n settled rows and expectancy <= min_cents is REFUSED everywhere (lanes + every scanner booking). Proven non-payers refused: 0.90 NO -2.38c (n=164), 0.50 NO -2.90c (n=765), 0.30 NO -1.5c (n=92), 0.65 YES -1.65c (n=348). Proven payers pass: 0.65 NO +4.43c, 0.85 NO +3.95c, 0.55 YES +5.34c. Fail-open while the cache is cold.",
-      "enabled": true,
+      "enabled": false,
       "min_n": 20,
       "min_cents": 0
     },
-    "entry_cooldown_sec": 5,
-    "loss_cooldown_sec": 10
+    "entry_cooldown_sec": 1,
+    "loss_cooldown_sec": 1,
+    "order_max_dollars": 25,
+    "kelly_cap": 0.9,
+    "min_kelly": 0.0002,
+    "band_policy": {
+      "enabled": false
+    },
+    "min_confidence": 0.1,
+    "max_spread": 0.3,
+    "min_tau_sec": 10,
+    "anti_stack_cap": 6,
+    "cluster_cap": 10,
+    "max_market_entries": 25,
+    "scanner_anti_stack": 4,
+    "prob_floor": 0.01,
+    "maker_only": false,
+    "alpha_clamp": false,
+    "scanner_cluster_cap": 10
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",
     "xrp_updown": {
-      "max_concurrent": 6
+      "max_concurrent": 25,
+      "min_edge": 0.002,
+      "min_confidence": 0.1
     }
   }
 }

@@ -1710,8 +1710,16 @@ function certaintyLaneBudget() {
 
 function clipState() { return state.clip_state || (state.clip_state = { base: 3, max: 25, ratchet_until: 0 }); }
 function effectiveClip() {
-  // OPERATOR ORDER 2026-11-04: every order is at most $0.50 (live AND dry).
-  const ORDER_MAX_DOLLARS = 0.50;
+  // ORDER CAP - MODE AWARE (2026-12-01, operator: "turn it loose in dry").
+  // This was a hardcoded $0.50 for BOTH books, which is why the dry book could
+  // only ever take one 50c contract per order no matter what the clip said - the
+  // `clip: 3` knob and the +1-per-3-wins ratchet were dead code behind the cap.
+  // LIVE keeps the $0.50 money law untouched. DRY is PAPER: its ceiling is now the
+  // runtime knob `order_max_dollars` (default stays 0.50 so nothing changes unless
+  // someone asks), and a real stake is possible.
+  const ORDER_MAX_DOLLARS = state.mode === 'live'
+    ? 0.50
+    : (Number(state.runtime && state.runtime.order_max_dollars) || 0.50);
   const cs = clipState();
   if (cs.ratchet_until && Date.now() < cs.ratchet_until) return Math.min(ORDER_MAX_DOLLARS, cs.base);
   const equity = dryEquity();
@@ -2100,7 +2108,13 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   // ALPHA GATE (Mirror port, 2026-11-07): dry runs the same measured verdict
   // engine as LIVE, in REPORT-CLAMP mode - refuted/unproven clamp paper size
   // to 1 contract (never block: dry is where proof is earned).
-  if (typeof ALPHA !== 'undefined' && ALPHA) {
+  // UNLEASH (2026-12-01, operator: "turn it loose in dry"): the ALPHA clamp and the
+  // REHAB DNA band both exist to protect REAL money. In the PAPER book they are the
+  // last thing holding the size at one contract ("unproven" -> max_qty 1) and keeping
+  // halted lanes silent. `runtime.alpha_clamp === false` disables BOTH for DRY only;
+  // default stays true, so nothing changes unless someone asks.
+  const alphaClampOn = !(state.mode === 'dry' && state.runtime && state.runtime.alpha_clamp === false);
+  if (alphaClampOn && typeof ALPHA !== 'undefined' && ALPHA) {
     const av = ALPHA.verdict(lane && lane.name);
     if (av && av.max_qty != null) {
       // Halted (max_qty 0) = no contracts at all. Only paper probation/unproven clamp to 1.
@@ -2120,7 +2134,7 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
       }
     }
     // REHAB DNA (2026-11-10): a lane on probation trades only inside its DNA.
-    if (typeof REHAB !== 'undefined' && REHAB) {
+    if (alphaClampOn && typeof REHAB !== 'undefined' && REHAB) {
       const rhd = REHAB.entryCheck(lane && lane.name, edge, price);
       if (!rhd.ok) { const lr = laneState(lane.name); lr.skips++; lr.last_skip = rhd.reason; log('rehab_bar_refused', { lane: lane.name, ticker: q.ticker, edge, price, dna: rhd.dna });
         // SHADOW THE DNA REFUSAL (operator order 2026-11-10): out-of-DNA
@@ -2148,15 +2162,20 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   // CROSS-LANE ANTI-STACK + CLUSTER CAP (2026-11-04 operator order: lanes
   // trade the evidence zone). Lanes used to check only their own
   // book - 4 lanes stacked one market and died together. The dry book obeys
-  // the same booking-site law as createScannerEntry: max 2 per market, max 2
-  // per settlement round. No caller can bypass this.
+  // the same booking-site law as createScannerEntry. THESE ARE NOW KNOBS
+  // (2026-12-01, operator: "turn it loose in dry"): defaults are unchanged at
+  // 2/2, but a PAPER book may raise them via runtime.anti_stack_cap /
+  // runtime.cluster_cap to concentrate instead of dribbling one contract around.
+  const antiStackCap = Math.max(1, Number(state.runtime && state.runtime.anti_stack_cap) || 2);
+  const clusterCap = Math.max(1, Number(state.runtime && state.runtime.cluster_cap) || 2);
   const sameMkt = state.dry.positions.filter(p => p.market_id === q.ticker).length;
-  if (sameMkt >= 2) { const lsm = laneState(lane.name); lsm.skips++; lsm.last_skip = 'anti-stack: ' + sameMkt + ' positions already in ' + q.ticker; return null; }
+  if (sameMkt >= antiStackCap) { const lsm = laneState(lane.name); lsm.skips++; lsm.last_skip = 'anti-stack: ' + sameMkt + '/' + antiStackCap + ' in ' + q.ticker; return null; }
   const sameRound = state.dry.positions.filter(p => p.close_time && p.close_time === q.close_time).length;
-  if (q.close_time && sameRound >= 2) { const lsr = laneState(lane.name); lsr.skips++; lsr.last_skip = 'cluster cap: ' + sameRound + ' positions already settle this round'; return null; }
+  if (q.close_time && sameRound >= clusterCap) { const lsr = laneState(lane.name); lsr.skips++; lsr.last_skip = 'cluster cap: ' + sameRound + '/' + clusterCap + ' settle this round'; return null; }
   // LIFETIME MARKET CAP (CODE LAW 2026-11-04): no market is enterable more
   // than MAX_MARKET_ENTRIES times, ever — same law the scanner book obeys.
-  if (marketEntryCount(q.ticker) >= MAX_MARKET_ENTRIES) { const lsc = laneState(lane.name); lsc.skips++; lsc.last_skip = 'lifetime cap: ' + q.ticker + ' already entered ' + MAX_MARKET_ENTRIES + 'x'; return null; }
+  const maxMarketEntries = Math.max(1, Number(state.runtime && state.runtime.max_market_entries) || MAX_MARKET_ENTRIES);
+  if (marketEntryCount(q.ticker) >= maxMarketEntries) { const lsc = laneState(lane.name); lsc.skips++; lsc.last_skip = 'lifetime cap: ' + q.ticker + ' already entered ' + maxMarketEntries + 'x'; return null; }
   const cost = Number((qty * price).toFixed(4));
   if (dryCash() < cost) { const ls = laneState(lane.name); ls.skips++; ls.last_skip = 'insufficient dry cash'; return null; }
   // OPERATOR LAW 2026-11-07 (OPERATOR_LAWS.md): NO fee-attached exits. The
@@ -2458,7 +2477,11 @@ async function engineTick() {
       q, spotPrice: s.price, strike: q.strike, tau, perSecVol: perSec,
       volWindow, fills, history: ls.price_history || [],
       quotes: allQuotes, weights: state.signal_weights,
-      perpTilt: perp.biasFor(lane.spot).bias
+      perpTilt: perp.biasFor(lane.spot).bias,
+      // UNLEASH (2026-12-01): the 0.60 probability floor is the biggest throughput
+      // gate in the bot. A PAPER book may lower it via runtime.prob_floor; LIVE
+      // never does (undefined = use the identity default).
+      probFloor: state.mode === 'dry' ? Number(state.runtime.prob_floor) : undefined,
     });
 
     ls.last_edge = result.edge || 0;
@@ -2991,14 +3014,21 @@ function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edg
   // >=2 threshold still allowed a second, worse-priced entry on a held market).
   // Mirrors the LIVE openEntry guard: any already-held market is refused.
   const sameMkt = book.positions.filter(p => p.market_id === market_id).length;
-  if (sameMkt >= 1) return { error: 'Entry refused: one position per market (already holding ' + market_id + ')' };
+  // SCANNER ANTI-STACK IS A KNOB TOO (2026-12-01, paper book only). Default stays
+  // 1 (the 2026-11-10 double-entry guard), but a DRY experiment may raise it.
+  const scanAntiStack = Math.max(1, Number(state.runtime && state.runtime.scanner_anti_stack) || 1);
+  if (sameMkt >= scanAntiStack) return { error: 'Entry refused: anti-stack ' + sameMkt + '/' + scanAntiStack + ' in ' + market_id };
   // REHAB DNA (2026-11-10): a lane on probation trades only inside its
   // measured DNA - edge bar AND price band. Refusal here is treatment, not
   // punishment.
-  const rh = REHAB.entryCheck(x.strategy || "scanner", edge, entry_price);
-  if (!rh.ok) return { error: rh.reason };
+  const alphaClampScan = !(state.mode === 'dry' && state.runtime && state.runtime.alpha_clamp === false);
+  if (alphaClampScan) {
+    const rh = REHAB.entryCheck(x.strategy || "scanner", edge, entry_price);
+    if (!rh.ok) return { error: rh.reason };
+  }
+  const scanClusterCap = Math.max(1, Number(state.runtime && state.runtime.scanner_cluster_cap) || 2);
   const sameRound = book.positions.filter(p => p.expiration === expiration).length;
-  if (sameRound >= 2) return { error: 'Entry refused: cluster cap (' + sameRound + ' positions already in this round)' };
+  if (sameRound >= scanClusterCap) return { error: 'Entry refused: cluster cap (' + sameRound + '/' + scanClusterCap + ' in this round)' };
 
   const cost = Number((entry_price * quantity).toFixed(2));
   // FEE REALISM (2026-11-03): Kalshi charges 0.07*p*(1-p) PER CONTRACT on BOTH legs.

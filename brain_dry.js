@@ -122,7 +122,14 @@ function edgeMetric(winRate, lossRate, likelihood) {
 // ---------------------------------------------------------------------------
 function evaluate(params) {
   const { q, spotPrice, strike, tau, perSecVol, volWindow, quotes, weights, identity = IDENTITY, perpTilt } = params;
-  const t = TUNE[identity] || TUNE.DRY;
+  let t = TUNE[identity] || TUNE.DRY;
+  // PROB_FLOOR IS A KNOB (2026-12-01, operator: "turn it loose in dry"). The 0.60
+  // floor is the single biggest throughput gate in the whole bot: it refuses every
+  // candidate the model rates below 60% likely, which is most of the board. A caller
+  // may pass `probFloor` (PAPER book experimentation only); LIVE never sets it.
+  if (params && Number.isFinite(Number(params.probFloor))) {
+    t = Object.assign({}, t, { prob_floor: Number(params.probFloor) });
+  }
   const regime = classifyRegime(spotPrice ? { vol_per_sec: perSecVol } : null, quotes, volWindow);
   const out = {
     side: null, confidence: 0, edge: 0, prob: null, fair: null,
