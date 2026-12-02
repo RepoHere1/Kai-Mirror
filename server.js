@@ -3724,8 +3724,13 @@ async function handle(req, res) {
   if (method === 'OPTIONS') return json(res, { ok: true });
 
   // Rate limiting (skip for health checks and static assets)
+  // Rate limiting (skip for health checks, the dashboard/tape reads, static assets)
+  // LOOPBACK + MONITOR EXEMPTION (2026-12-01): the same bug as Kai-LIVE - the
+  // dashboard polls these reads every 1-2s, the limiter is 120/min per IP, so the
+  // operator's own dashboard throttled itself and reported it as a slow server.
   const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
-  if (!p.startsWith('/api/health') && !p.match(/\.(js|css|png|svg|json)$/)) {
+  const MONITOR_PATHS = ['/api/health', '/api/tape-snapshot', '/api/snapshot', '/api/strategies', '/api/config', '/api/mode', '/api/series', '/api/scanner-book'];
+  if (!MONITOR_PATHS.some(x => p === x) && !p.match(/\.(js|css|png|svg|json)$/)) {
     if (!rateLimit(ip)) {
       return json(res, { error: 'Rate limit exceeded', retry_after: 60 }, 429);
     }
