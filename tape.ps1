@@ -21,6 +21,11 @@ $knownRT = @{}       # lane trade composite key -> $true (recent-trades feed)
 $lastLanePnl = $null # lane book aggregate pnl (from /api/recent-trades total_pnl)
 $lastLaneCount = 0   # lane book total closed trades
 $lastBal = $null; $lastPnl = $null; $lastUptime = $null
+# THE UNION (2026-12-01): the same server-authoritative ledger the dashboard
+# headlines. Without this the tape printed the SCANNER book's balance (-$55.89)
+# while the page printed the union ($340.42) - same instant, same book, two
+# numbers that read like different universes.
+$lastUnion = $null
 $balKnown = $false   # true only when the server reported a REAL balance
 
 $knownShadow = @{}   # shadow event key -> seen
@@ -124,6 +129,13 @@ while ($true) {
     foreach ($p in @($snap.book.open_rows)) { $knownOpen[$p.id] = $true }
     if ($snap.book.book -and $null -ne $snap.book.book.balance) { $lastBal = [double]$snap.book.book.balance; $balKnown = $true }
     if ($snap.book.book -and $null -ne $snap.book.book.pnl) { $lastPnl = [double]$snap.book.book.pnl }
+    # THE UNION WINS (2026-12-01): when the server publishes the union ledger, the
+    # balance the tape shows is the SAME number the page headlines.
+    if ($snap.union -and $null -ne $snap.union.closed_balance) {
+      $lastUnion = $snap.union
+      $lastBal = [double]$snap.union.closed_balance
+      $balKnown = $true
+    }
     if ($snap.lanes -and $snap.lanes.trades) {
       foreach ($t in @($snap.lanes.trades)) { $knownRT["$($t.market_id)|$($t.exit_timestamp)|$($t.entry_price)|$($t.pnl)"] = $true }
       if ($null -ne $snap.lanes.total_pnl) { $lastLanePnl = [double]$snap.lanes.total_pnl }
@@ -135,6 +147,11 @@ while ($true) {
   $nb = $null
   if ($snap) {
     $nb = $snap.book
+    # THE UNION, EVERY PASS (2026-12-01). This was first placed in the re-seed branch
+    # by mistake, so it only ran after a restart and the tape kept printing the
+    # scanner-only balance (-$55.89) beside the page's union ($340.42). Captured here,
+    # before anything can overwrite $lastBal.
+    if ($snap.union -and $null -ne $snap.union.closed_balance) { $lastUnion = $snap.union }
     foreach ($p in @($nb.open_rows)) {
       if (-not $knownOpen[$p.id]) {
         $knownOpen[$p.id] = $true
@@ -168,18 +185,21 @@ while ($true) {
     }
 
     # BALANCE TRUTH: a null balance is UNKNOWN, not $0.00.
-    $balRaw = $nb.book.balance
+    # UNION FIRST (2026-12-01): the page headlines the UNION closed balance, so the
+    # tape must print the same number. Scanner-spendable stays available and labelled,
+    # but it can no longer overwrite the headline with a number that looks like ruin.
+    $usingUnion = [bool]($lastUnion -and $null -ne $lastUnion.closed_balance)
+    $balRaw = if ($usingUnion) { $lastUnion.closed_balance } else { $nb.book.balance }
     if ($null -ne $balRaw) {
       $bal = [double]$balRaw
       if (-not $balKnown) {
-        Line 'DarkYellow' ("BALANCE now known (scanner, spendable): `${0}" -f [Math]::Round($bal,2))
+        Line 'DarkYellow' ("BALANCE now known ({0}): `${1}" -f $(if ($usingUnion) { 'union, closed' } else { 'scanner, spendable' }), [Math]::Round($bal,2))
       } elseif ($lastBal -ne $null -and [Math]::Abs($bal - $lastBal) -ge 0.05) {
-        # NAMED BOOK + NAMED QUANTITY (2026-11-29): this is the SCANNER book's SPENDABLE
-        # cash (closed balance minus the cost of its open positions). The dashboard prints
-        # the CLOSED balance, which is larger by exactly that open cost - which is why the
-        # two "balances" never matched. Both are now labelled; the identity is asserted by
-        # tools/reconcile.js.
-        Line 'Cyan' ("BAL(scanner, spendable) `${0} -> `${1}  (realized `${2})" -f [Math]::Round($lastBal,2), [Math]::Round($bal,2), (BalTxt $nb.book.pnl))
+        # NAMED BOOK + NAMED QUANTITY (2026-11-29). closed_balance = starting + realized
+        # across BOTH books; the scanner's spendable cash is smaller by its open cost.
+        $lbl = if ($usingUnion) { 'BAL(union, closed)' } else { 'BAL(scanner, spendable)' }
+        $real = if ($lastUnion -and $null -ne $lastUnion.pnl) { BalTxt $lastUnion.pnl } else { BalTxt $nb.book.pnl }
+        Line 'Cyan' ("{0} `${1} -> `${2}  (realized `${3})" -f $lbl, [Math]::Round($lastBal,2), [Math]::Round($bal,2), $real)
       }
       $lastBal = $bal
       $balKnown = $true
@@ -288,7 +308,9 @@ while ($true) {
     $st = J "http://127.0.0.1:$($Cfg.Port)/api/strategies"
     $lanesOn = 0
     if ($st) { foreach ($p in $st.PSObject.Properties) { if ($p.Value.running) { $lanesOn++ } } }
-    $totPnl = if ($null -ne $lastPnl -and $null -ne $lastLanePnl) { [Math]::Round($lastPnl + $lastLanePnl, 2) } else { '?' }
+    $totPnl = if ($lastUnion -and $null -ne $lastUnion.pnl) { [double]$lastUnion.pnl }
+              elseif ($null -ne $lastPnl -and $null -ne $lastLanePnl) { [Math]::Round($lastPnl + $lastLanePnl, 2) }
+              else { '?' }
     # THE VACCINE, on the tape: empirical calibration verdict. Green = the model
     # is calibrated or understates; Red = the death zone (it overstates favorites);
     # DarkYellow = not enough settled evidence yet (n < 20 per bucket).
@@ -376,7 +398,14 @@ while ($true) {
       $btAge = ((Get-Date) - (Get-Item -LiteralPath $btLog).LastWriteTime).TotalMinutes
       if ($btAge -lt 10) { HourLine 'DarkCyan' ("BACKTEST RUNNING: {0}" -f (Get-Content -LiteralPath $btLog -Tail 1)) }
     }
-    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | scanner `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5} | lanes {6} on | uptime {7}m | boots {8}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, $lanesOn, [int]($lastUptime/60), $boots)
+    $uTxt = if ($lastUnion) { " | UNION $($lastUnion.trades) settled $($lastUnion.win_rate)% WR" } else { '' }
+    # SCANNER n: `book.entries` counts ENTRIES (open + settled), while the page's
+    # "323 closed" counts SETTLED rows - 343 vs 323 was one more pair of numbers that
+    # looked like a disagreement. Use the union's own scanner trade count when present.
+    $scanN = '?'
+    if ($lastUnion -and $lastUnion.books -and $lastUnion.books.scanner) { $scanN = $lastUnion.books.scanner.trades }
+    elseif ($nb) { $scanN = $nb.book.entries }
+    HourLine 'DarkCyan' (("PULSE alive | bal `${0} | scanner `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5}{9} | lanes {6} on | uptime {7}m | boots {8}" -f (BalTxt $lastBal), (BalTxt $lastPnl), $scanN, (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, $lanesOn, [int]($lastUptime/60), $boots, $uTxt))
 
     # ---- FLUSH: one status block, once per hour - trades and shadow trades
     # printed above are live, chronological; only these status lines bunch. ----

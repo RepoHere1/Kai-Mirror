@@ -2821,15 +2821,22 @@ function cards() {
   });
 }
 function curveFor(closed) {
-  const byDay = new Map();
-  for (const t of closed) {
-    const d = String(t.exit_timestamp || '').slice(0, 10);
-    if (!d) continue;
-    byDay.set(d, (byDay.get(d) || 0) + (t.pnl || 0));
-  }
-  const labels = Array.from(byDay.keys()).sort();
+  // CARD SPARKLINE (fixed 2026-12-01). This grouped by DAY, so a lane whose trades
+  // all settled on one day produced a ONE-POINT series - and Chart.js draws no line
+  // for a single point, so most cards rendered as a bare dot/axes box. That is the
+  // operator's "the charts in the cards still are not all there yet". A lane's
+  // equity curve is cumulative PER SETTLED TRADE, not per calendar day.
+  const rows = (closed || []).slice().sort((a, b) =>
+    String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+  const tail = rows.slice(-60);          // last 60 settlements, enough for a sparkline
   let run = 0;
-  return { labels, pnl: labels.map(d => { run += byDay.get(d); return Number(run.toFixed(2)); }) };
+  const labels = [], pnl = [];
+  for (const t of tail) {
+    run += Number(t.pnl) || 0;
+    labels.push(String(t.exit_timestamp || '').slice(5, 16));   // MM-DDTHH:MM
+    pnl.push(Number(run.toFixed(2)));
+  }
+  return { labels, pnl, n: rows.length };
 }
 function tradesStats() {
   const closed = ledgerClosed();
@@ -3771,6 +3778,16 @@ if (p === '/api/alpha') {
   // had already moved on. One snapshot = one consistent truth.
   if (p === '/api/tape-snapshot') {
     const bookData = scannerBookPayload();
+    // UNION LEDGER IN THE SNAPSHOT (2026-12-01). Operator: "the tape and HTML are not
+    // sexually involved with each other". They were reading DIFFERENT BOOKS from the
+    // same instant: the page headlines the server-authoritative UNION (lanes+scanner:
+    // 400 settled, 67.5%, +$35.42, balance $340.42) while the tape printed this
+    // endpoint's `book` block, which is the SCANNER book only (323 settled,
+    // -$124.81, balance -$55.89). Three numbers that read like a catastrophe beside
+    // three that read like a win. The union is now published HERE by the same
+    // ledgerStats() the dashboard uses, so the tape and the page cannot disagree.
+    let union = null;
+    try { union = ledgerStats(); } catch (e) { union = null; }
     const per = Math.max(1, Math.min(200, Number(u.searchParams.get('per_page') || 200)));
     const all = state.dry.closed.slice().reverse();
     return json(res, {
@@ -3792,6 +3809,8 @@ if (p === '/api/alpha') {
         mode: state.mode,
         uptime_sec: Math.round((Date.now() - new Date(state.booted_at).getTime()) / 1000),
       },
+      // THE UNION - the number the page headlines and the tape must print.
+      union,
     });
   }
   
