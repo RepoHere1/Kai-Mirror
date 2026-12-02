@@ -1914,7 +1914,21 @@ async function saveCfg() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
     });
     const j = await r.json();
-    if (st) st.textContent = 'saved ' + ((j && j.updated) || []).length + ' \u00b7 reloading';
+    const upd = (j && j.updated) || [];
+    if (st) st.textContent = 'saved ' + upd.length + ' \u00b7 reloading';
+    // PINNED KEYS REVERT AT BOOT (2026-12-01, operator: "put it in git, which is where the
+    // risk config is meant to live = YES"). config.json is merged over state.json on every
+    // start, so a dashboard save to a pinned key is live now and gone after a restart.
+    // Saying which ones, at the moment of saving, is the difference between a tool that
+    // looks broken and a tool that is telling the truth.
+    const pinnedHit = upd.filter(k => CFG_PINNED.indexOf(k) >= 0);
+    if (pinnedHit.length) {
+      alert('Saved and live now:\n  ' + pinnedHit.join(', ') +
+        '\n\nBUT these are pinned in config.json, which is re-applied at every restart,' +
+        ' so they will revert to the file value.\n\nTo make them permanent, the values' +
+        ' have to be committed to git - tell Cline what you settled on and it will pin' +
+        ' and commit them.');
+    }
     CFG_SNAP = null;
     await loadCfg();
   } catch (e) {

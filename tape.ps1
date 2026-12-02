@@ -21,6 +21,9 @@ $knownRT = @{}       # lane trade composite key -> $true (recent-trades feed)
 $lastLanePnl = $null # lane book aggregate pnl (from /api/recent-trades total_pnl)
 $lastLaneCount = 0   # lane book total closed trades
 $lastBal = $null; $lastPnl = $null; $lastUptime = $null
+# Hourly balance anchor (2026-12-01): the balance change used to print after every
+# trade; it now prints once, here, in the BALANCE line of the hourly report.
+$lastHourBal = $null
 # THE UNION (2026-12-01): the same server-authoritative ledger the dashboard
 # headlines. Without this the tape printed the SCANNER book's balance (-$55.89)
 # while the page printed the union ($340.42) - same instant, same book, two
@@ -296,13 +299,11 @@ while ($true) {
       $bal = [double]$balRaw
       if (-not $balKnown) {
         Line 'DarkYellow' ("BALANCE now known ({0}): `${1}" -f $(if ($usingUnion) { 'union, closed' } else { 'scanner, spendable' }), [Math]::Round($bal,2))
-      } elseif ($lastBal -ne $null -and [Math]::Abs($bal - $lastBal) -ge 0.05) {
-        # NAMED BOOK + NAMED QUANTITY (2026-11-29). closed_balance = starting + realized
-        # across BOTH books; the scanner's spendable cash is smaller by its open cost.
-        $lbl = if ($usingUnion) { 'BAL(union, closed)' } else { 'BAL(scanner, spendable)' }
-        $real = if ($lastUnion -and $null -ne $lastUnion.pnl) { BalTxt $lastUnion.pnl } else { BalTxt $nb.book.pnl }
-        Line 'Cyan' ("{0} `${1} -> `${2}  (realized `${3})" -f $lbl, [Math]::Round($lastBal,2), [Math]::Round($bal,2), $real)
       }
+      # NO PER-TRADE BALANCE LINE (2026-12-01, operator: "put this in the hourly only, not
+      # after each trade, its pollution"). This used to print BAL(union, closed) $a -> $b
+      # on every five-cent move - one line per fill, forever. The same information now
+      # appears exactly once an hour in the BALANCE line of the hourly report below.
       $lastBal = $bal
       $balKnown = $true
     } elseif ($balKnown) {
@@ -507,6 +508,20 @@ while ($true) {
     $scanN = '?'
     if ($lastUnion -and $lastUnion.books -and $lastUnion.books.scanner) { $scanN = $lastUnion.books.scanner.trades }
     elseif ($nb) { $scanN = $nb.book.entries }
+    # BALANCE CHANGE SINCE THE LAST HOURLY (2026-12-01, operator: "put this in the hourly
+    # only not after each trade its pollution"). Green/Red is this tape's money law - a
+    # balance move IS money, so it may use them; every other hourly line stays diagnostic.
+    if ($balKnown -and $null -ne $bal) {
+      $balNow = [double]$bal
+      if ($null -eq $lastHourBal) {
+        HourLine 'DarkCyan' ("BALANCE `${0} (first hourly reading - no change to report yet)" -f (BalTxt $balNow))
+      } else {
+        $balDelta = [Math]::Round($balNow - $lastHourBal, 2)
+        $dcol = if ($balDelta -gt 0) { 'Green' } elseif ($balDelta -lt 0) { 'Red' } else { 'Cyan' }
+        HourLine $dcol ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
+      }
+      $lastHourBal = $balNow
+    }
     HourLine 'DarkCyan' (("PULSE alive | bal `${0} | scanner `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5}{9} | lanes {6} on | uptime {7}m | boots {8}" -f (BalTxt $lastBal), (BalTxt $lastPnl), $scanN, (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, $lanesOn, [int]($lastUptime/60), $boots, $uTxt))
 
     # ---- FLUSH: one status block, once per hour - trades and shadow trades
