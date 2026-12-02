@@ -184,11 +184,11 @@ public struct INFOEX {
   $bi.ColorTable = New-Object 'uint32[]' 16
   $bi.cbSize = [uint32][System.Runtime.InteropServices.Marshal]::SizeOf($bi)
   if ([KaiVT.Pal]::GetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) {
-    $bi.ColorTable[14] = 0x0000A5FF          # #FFA500 as 0x00BBGGRR
+    $bi.ColorTable[14] = 0x0072FF          # #FF7200 as 0x00BBGGRR (operator pick B)
     if ([KaiVT.Pal]::SetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) { $script:PALETTE_ORANGE = $true }
   }
 } catch { $script:PALETTE_ORANGE = $false }
-$script:ORANGE = ([char]27) + '[38;2;255;165;0m'      # #FFA500 full-luminance orange
+$script:ORANGE = ([char]27) + '[38;2;255;114;0m'      # #FF7200 - OPERATOR PICK B (255,114,0)
 $script:COLOR_RESET = ([char]27) + '[0m'
 function LineOrange([string]$text) {
   $stamp = "[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag
