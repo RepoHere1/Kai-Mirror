@@ -6,7 +6,7 @@
     "max_price": 0.72,
     "min_price": 0.4,
     "stop_loss": 0.2,
-    "max_exposure_pct": 0.8,
+    "max_exposure_pct": 0.95,
     "max_position_pct": 0.5,
     "max_order_dollars": 2,
     "certainty": {
@@ -19,8 +19,8 @@
       "max_tau_sec": 180,
       "min_z": 2.5,
       "max_qty": 25,
-      "max_concurrent": 12,
-      "cooldown_ms": 30000,
+      "max_concurrent": 16,
+      "cooldown_ms": 15000,
       "vol_multiplier": 1.2,
       "basis_pct": 0.0001,
       "fee_rate": 0.07,
@@ -35,13 +35,7 @@
     },
     "trading_hours": {
       "_comment": "C0 refresh 2026-11-16 (crowd brain, operator-approved spec): shadow scoreboard n=1842 graded. good_utc drops 15Z (-1.3c/ct n=190) and admits 22Z/0Z/5Z/4Z (+14.0/+13.9/+11.1/+9.7c/ct, n>=80 each). blocked_utc adds 17Z (-9.6c/ct n=238, the worst hour; spec evidence '17Z/9Z/23Z bleed'). 21Z stays blocked by the trading-hours law even though the detective's own_db shows +0.24/ct there - the blocking law wins (2026-11-14 precedent).",
-      "blocked_utc": [
-        8,
-        9,
-        17,
-        21,
-        23
-      ],
+      "blocked_utc": [],
       "good_utc": [
         0,
         4,
@@ -61,7 +55,10 @@
       "min_z": 0.5,
       "min_margin": 0.02,
       "vaccine_min_edge": 0.02,
-      "min_tau_sec": 120
+      "min_tau_sec": 120,
+      "max_concurrent": 20,
+      "cooldown_ms": 900000,
+      "per_pass_quotes": 12
     },
     "committee": {
       "_comment": "C5 crowd brain 2026-11-16: five LLM personas (kilo free tier) vote on certainty-gate survivors. <=10 conventions/hour, memoized per market per 30m. SHADOW LAW: papers committee:consensus/divergence rows - the LLM never orders, never sizes. A persona overclaiming >=8c over n>=50 is auto-benched 48h.",
@@ -75,12 +72,14 @@
       "enabled": true,
       "min_n": 20,
       "min_cents": 0
-    }
+    },
+    "entry_cooldown_sec": 5,
+    "loss_cooldown_sec": 10
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",
     "xrp_updown": {
-      "max_concurrent": 4
+      "max_concurrent": 6
     }
   }
 }
