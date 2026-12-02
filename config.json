@@ -74,7 +74,7 @@
       "min_cents": 0
     },
     "entry_cooldown_sec": 1,
-    "loss_cooldown_sec": 1,
+    "loss_cooldown_sec": 120,
     "order_max_dollars": 25,
     "kelly_cap": 0.9,
     "min_kelly": 0.0002,
@@ -91,7 +91,11 @@
     "prob_floor": 0.01,
     "maker_only": false,
     "alpha_clamp": false,
-    "scanner_cluster_cap": 10
+    "scanner_cluster_cap": 10,
+    "risk_pct_per_trade": 0.02,
+    "round_risk_pct": 0.08,
+    "conviction_ref_edge": 0.06,
+    "max_contracts": 40
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",

@@ -1728,7 +1728,69 @@ function effectiveClip() {
   return Math.min(ORDER_MAX_DOLLARS, Math.max(cs.base, Math.min(cs.max, target)));
 }
 
-// AUTOMATIC CLIP INCREASER / DECREASER (operator-ordered).
+// ---------------------------------------------------------------------------
+// INTELLIGENT STAKING (2026-12-01, operator: "get your staking shit intelligent").
+//
+// THE BUG IT REPLACES. Size was `qty = floor(clip / price)`. That is a DOLLAR
+// budget, so the CHEAPEST contract always wins the most contracts - and because a
+// bought contract can only lose what you paid, the flat dollar budget became a
+// flat ~$25 LOSS on every loser while a high-priced winner returned $8:
+//
+//   LANE CLOSE [eth_1h_updown] NO in=0.44 qty=56  LOST -$24.64   (stake 24.64)
+//   LANE CLOSE [btc_1h_updown] NO in=0.42 qty=59  LOST -$24.78   (stake 24.78)
+//   CLOSE KXBTCD in=0.66 qty=23 WON +$8.13 (stake 15.84)
+//
+// Two more sins on top: the stake ignored EDGE entirely (a 0.02 edge got the same
+// money as a 0.26 edge), and nothing capped how much risk could sit in ONE
+// settlement round, so ten correlated tickets could all lose together.
+//
+// THE RULES NOW:
+//   1. risk per trade = equity * risk_pct_per_trade (default 2%) * conviction
+//   2. conviction = edge / conviction_ref_edge, clamped 0.25x..3x - BIG EDGE GETS
+//      BIG MONEY, thin edge gets a token ticket. This is the "stake bigger on the
+//      winners" half of the complaint.
+//   3. round cap: total cost settling in the same expiry <= equity * round_risk_pct
+//      (default 8%). This is the "stop losing big all at once" half.
+//   4. contract ceiling so a 0.10 ticket can never be handed 250 contracts.
+// ---------------------------------------------------------------------------
+function riskStakePlan(laneName, price, edge, close_time) {
+  const rt = state.runtime || {};
+  const px = Number(price);
+  if (!(px > 0)) return { qty: 0, reason: 'bad price' };
+  const equity = Math.max(1, Number(dryEquity()) || 1);
+  const perTradePct = Number(rt.risk_pct_per_trade) > 0 ? Number(rt.risk_pct_per_trade) : 0.02;
+  const roundPct = Number(rt.round_risk_pct) > 0 ? Number(rt.round_risk_pct) : 0.08;
+  const refEdge = Number(rt.conviction_ref_edge) > 0 ? Number(rt.conviction_ref_edge) : 0.06;
+  const maxContracts = Math.max(1, Number(rt.max_contracts) || 40);
+
+  const e = Number.isFinite(Number(edge)) ? Math.max(0, Number(edge)) : 0;
+  const conv = Math.min(3, Math.max(0.25, e / refEdge));
+  const perTradeDollars = equity * perTradePct * conv;
+
+  const roundRisk = (state.dry.positions || [])
+    .filter(p => close_time && p.close_time === close_time)
+    .reduce((a, p) => a + (Number(p.cost) || 0), 0);
+  const roundRoom = Math.max(0, equity * roundPct - roundRisk);
+  const budget = Math.min(perTradeDollars, roundRoom);
+  let qty = Math.floor(budget / px);
+  qty = Math.min(qty, maxContracts);
+
+  return {
+    qty,
+    budget: Number(budget.toFixed(2)),
+    conv: Number(conv.toFixed(2)),
+    per_trade: Number(perTradeDollars.toFixed(2)),
+    round_room: Number(roundRoom.toFixed(2)),
+    round_risk: Number(roundRisk.toFixed(2)),
+    reason: qty >= 1
+      ? 'ok'
+      : (roundRoom <= 0
+        ? 'round risk cap reached ($' + roundRisk.toFixed(2) + ' of $' + (equity * roundPct).toFixed(2) + ')'
+        : 'budget $' + budget.toFixed(2) + ' < one contract @' + px.toFixed(2)),
+  };
+}
+
+
 //   UP:   every 3 consecutive wins the base clip grows +1 (hard cap cs.max).
 //   DOWN: a big loss ratchets the clip to base for 30 min (in close paths).
 //   SCALE: effectiveClip() also scales with equity growth (base * equity/baseline).
@@ -2104,7 +2166,17 @@ function openDryPosition(lane, q, side, price, fair, edge, sigma, opts) {
   // exceeded the cap - that is exactly how a $0.61 KXBTC15M YES slipped through
   // on 2026-11-04. If no whole contract fits the cap, we SKIP, never force.
   const cap = effectiveClip();
-  let qty = Math.floor(cap / price);
+  // INTELLIGENT STAKING (2026-12-01): kill the dollar-budget sizing that handed
+  // the most contracts to the cheapest - and therefore biggest-losing - ticket.
+  // qty now comes from a risk budget scaled by EDGE and capped per settlement
+  // round. `cap` is kept only as an absolute ceiling.
+  const plan = riskStakePlan(lane && lane.name, price, edge, q && q.close_time);
+  let qty = Math.min(plan.qty, Math.max(1, Math.floor(cap / price)));
+  if (plan.qty < 1) {
+    const lst = laneState(lane.name);
+    lst.skips++; lst.last_skip = 'staking: ' + plan.reason;
+    return null;
+  }
   // ALPHA GATE (Mirror port, 2026-11-07): dry runs the same measured verdict
   // engine as LIVE, in REPORT-CLAMP mode - refuted/unproven clamp paper size
   // to 1 contract (never block: dry is where proof is earned).
@@ -3001,6 +3073,16 @@ function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edg
   if (quantity > cappedQty) {
     log('scanner_qty_capped', { market_id, asked: quantity, allowed: cappedQty, entry_price });
     quantity = cappedQty;
+  }
+  // INTELLIGENT STAKING AT THE SCANNER SITE (2026-12-01): certainty/sniper/lottery
+  // size themselves, but a caller's size is still capped by the SAME risk rule the
+  // lanes obey - risk scaled by edge, and a hard ceiling on how much can settle in
+  // one round. A caller can never out-size the book again.
+  const scanPlan = riskStakePlan((x.strategy || 'scanner'), entry_price, edge, expiration);
+  if (scanPlan.qty < 1) return { error: 'staking: ' + scanPlan.reason };
+  if (quantity > scanPlan.qty) {
+    log('staking_capped', { strategy: x.strategy || 'scanner', market_id, asked: quantity, allowed: scanPlan.qty, edge, price: entry_price, conv: scanPlan.conv, round_room: scanPlan.round_room });
+    quantity = scanPlan.qty;
   }
   // SHADOW BAND LAW (2026-11-28): the same proven-band gate the lanes obey, at
   // the single scanner booking site, so certainty/sniper/lottery also never buy
