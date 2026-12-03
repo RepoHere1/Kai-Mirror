@@ -78,6 +78,17 @@ function loadEnv(file) {
     if (!out.KALSHI_DEMO_KEY_ID && out.KALSHI_DEMO_API_KEY_ID) out.KALSHI_DEMO_KEY_ID = out.KALSHI_DEMO_API_KEY_ID;
     if (!out.KALSHI_DEMO_PRIVATE_KEY && out.KALSHI_DEMO_PRIVATE_KEY_PATH) out.KALSHI_DEMO_PRIVATE_KEY = readPemFile(out.KALSHI_DEMO_PRIVATE_KEY_PATH, masterDir);
     if (!out.KALSHI_LIVE_BASE && out.KALSHI_BASE_URL) out.KALSHI_LIVE_BASE = out.KALSHI_BASE_URL;
+    // SECOND KEY FOR THE PAPER BOOK (2026-12-03). DRY and LIVE were signing with the same
+    // Kalshi key, so the paper book's market polling spent the live book's rate budget:
+    // measured 67,465 requests / 437 rate-limit trips on DRY while LIVE got HTTP 429 on 126
+    // balance reads in an hour, and a bot that cannot read its balance cannot size a trade.
+    // The operator created a second key for the paper book only. It is read from
+    // D:\master.env (KALSHI_DRY_KEY_ID + KALSHI_DRY_PRIVATE_KEY_PATH) - never from a repo
+    // file, so no secret can be committed. Absent, this falls back to the old behaviour.
+    if (!out.KALSHI_DRY_PRIVATE_KEY && out.KALSHI_DRY_PRIVATE_KEY_PATH) {
+      out.KALSHI_DRY_PRIVATE_KEY = readPemFile(out.KALSHI_DRY_PRIVATE_KEY_PATH, masterDir);
+      if (out.KALSHI_DRY_PRIVATE_KEY) ENV_SOURCES.KALSHI_DRY_PRIVATE_KEY = out.KALSHI_DRY_PRIVATE_KEY_PATH;
+    }
   }
   return out;
 }
@@ -88,9 +99,12 @@ const DEMO_BASE = 'https://demo-api.kalshi.co/trade-api/v2';
 
 const accounts = {
   // DRY mode: uses live API credentials but paper trading (simulated fills)
+  // 2026-12-03: prefers the PAPER book's own key (KALSHI_DRY_*) so the simulation stops
+  // consuming the live account key's rate budget. Falls back to the live key if the
+  // second key is not configured, which preserves the old behaviour exactly.
   dry: { 
-    keyId: (ENV.KALSHI_LIVE_KEY_ID || '').trim(), 
-    pem: (ENV.KALSHI_LIVE_PRIVATE_KEY || '').trim(), 
+    keyId: (ENV.KALSHI_DRY_KEY_ID || ENV.KALSHI_LIVE_KEY_ID || '').trim(), 
+    pem: (ENV.KALSHI_DRY_PRIVATE_KEY || ENV.KALSHI_LIVE_PRIVATE_KEY || '').trim(), 
     base: LIVE_BASE, 
     name: 'dry' 
   },
@@ -122,6 +136,15 @@ const accounts = {
 
 function sign(acct, method, fullPath, ts, scheme) {
   const msg = ts + method.toUpperCase() + fullPath;
+  // ED25519 KEYS DO NOT TAKE A DIGEST (2026-12-03). The operator's second (paper-book) key
+  // is Ed25519, while the original account key is RSA. crypto.sign('sha256', ...) against
+  // an Ed25519 key throws "invalid digest", which took the DRY book's market cache down.
+  // Ed25519 signs the message itself with a null algorithm; RSA keeps its PKCS1/PSS path.
+  let keyType = null;
+  try { keyType = crypto.createPrivateKey(acct.pem).asymmetricKeyType; } catch (e) { keyType = null; }
+  if (keyType === 'ed25519' || keyType === 'ed448') {
+    return crypto.sign(null, Buffer.from(msg, 'utf8'), crypto.createPrivateKey(acct.pem)).toString('base64');
+  }
   const opts = scheme === 'pkcs1'
     ? { key: acct.pem, padding: crypto.constants.RSA_PKCS1_PADDING }
     : { key: acct.pem, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST };
