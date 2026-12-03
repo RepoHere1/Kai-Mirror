@@ -5,6 +5,18 @@ $outLog = Join-Path $repo 'server-out.log'
 $errLog = Join-Path $repo 'server-err.log'
 $port = 8787
 
+# SHARED-KEY THROTTLE (2026-12-03). The DRY and LIVE books use the SAME Kalshi API key
+# (dc817127-...), and both were pacing at the default 200 tps x 0.25 = 50 req/s. Together
+# they blew the account's limit: measured the same day, DRY had made 67,465 requests with
+# 437 rate-limit trips, while LIVE was getting HTTP 429 on 126 /portfolio/balance and 20
+# /portfolio/positions reads in one hour - every one of those is a real order that could
+# not be sized. The paper book's fills are simulated, so it does not need 50 req/s. 40 tps
+# x 0.25 safety = 10 req/s, which leaves the key's budget to the book spending real money.
+# THE PERMANENT FIX is a second Kalshi key for the paper book; until the operator creates
+# one, this throttle is what keeps LIVE able to read its own balance.
+$env:KAI_KALSHI_TPS = '40'
+$env:KAI_KALSHI_BUCKET = '200'
+
 # Kill any existing node on this port
 $existing = netstat -ano | Select-String ":$port "
 if ($existing) {
