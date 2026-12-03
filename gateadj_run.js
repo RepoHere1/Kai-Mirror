@@ -153,17 +153,27 @@ function cmdReport() {
   ensure();
   const experiments = readJson(F.exp, []);
   console.log('GATEADJ — experiments (newest last)');
-  if (!experiments.length) { console.log('  (none registered yet)'); return; }
-  for (const e of experiments) {
-    const L = e.last_eval;
-    console.log('  ' + e.id.padEnd(22) + ' ' + String(e.status).padEnd(9) +
-      (L ? ('n=' + String(L.n).padStart(4) + '  ' + pct(L.cpt) + ' c/ct  t=' + L.t.toFixed(2).padStart(6) + '  ' + L.verdict) : 'not yet evaluated') +
-      (L && L.halves && !L.halves.agree ? '  halves DISAGREE' : ''));
+  if (!experiments.length) {
+    console.log('  (none registered yet)');
+  } else {
+    for (const e of experiments) {
+      const L = e.last_eval;
+      console.log('  ' + e.id.padEnd(22) + ' ' + String(e.status).padEnd(9) +
+        (L ? ('n=' + String(L.n).padStart(4) + '  ' + pct(L.cpt) + ' c/ct  t=' + L.t.toFixed(2).padStart(6) + '  ' + L.verdict) : 'not yet evaluated') +
+        (L && L.halves && !L.halves.agree ? '  halves DISAGREE' : ''));
+    }
   }
+  // The claims register prints whether or not an experiment is open: on a book with no
+  // experiments yet (LIVE), the register is the whole point of running `report`.
   const claims = readJson(F.claims, []);
   if (claims.length) {
-    console.log('  -- absurdity register --');
-    for (const c of claims) console.log('  ' + c.id.padEnd(22) + ' ' + c.claim);
+    console.log('  -- absurdity register (' + claims.length + ' hypotheses) --');
+    for (const c of claims) {
+      const last = (c.verdicts && c.verdicts.length) ? c.verdicts[c.verdicts.length - 1] : null;
+      console.log('  ' + c.id.padEnd(22) + (last
+        ? ('n=' + String(last.n).padStart(4) + '  ' + pct(last.cpt) + ' c/ct  ' + last.verdict)
+        : 'not yet judged') + '   ' + String(c.claim || '').slice(0, 70));
+    }
   }
 }
 
