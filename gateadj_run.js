@@ -258,7 +258,8 @@ async function cmdAutopsy() {
     if (s.winner_atoms) {
       const w = s.winner_atoms;
       console.log('  WINNER ATOMS (per contract): gross ' + w.mean_gross_ct.toFixed(3) +
-        ' = claim-edge ' + w.mean_claim_edge.toFixed(3) + ' + improbability ' + w.mean_improb.toFixed(3));
+        ' = claim-edge ' + w.mean_claim_edge.toFixed(3) + ' + outcome ' + w.mean_outcome.toFixed(3) +
+        '   [' + w.settled_winners + '/' + s.winners + ' held to settlement]');
       console.log('  concession extracted from counterparties: $' + w.concession_usd.toFixed(2) +
         '   (fee not booked on ' + w.fee_missing + ' of ' + s.winners + ' winners -> net is an upper bound there)');
     }

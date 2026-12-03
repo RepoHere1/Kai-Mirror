@@ -43,6 +43,14 @@
 const G = require('./gateadj.js');
 
 // ---- atoms -----------------------------------------------------------------
+// Terminal value per contract: 1 when held to settlement, the sale price when sold early.
+function exitCt(t) {
+  const q = num(t.quantity);
+  const proceeds = num(t.proceeds);
+  if (q == null || !(q > 0) || proceeds == null) return null;
+  return proceeds / q;
+}
+
 function grossCt(t) {
   const q = Number(t.quantity);
   if (!(q > 0)) return null;
@@ -143,9 +151,18 @@ function molecule(t) {
     band: bandOf(fair),
   };
   if (m.fair != null) {
-    m.claim_edge = m.fair - p;                 // concession taken at entry
-    m.improb = 1 - m.fair;                     // payout our model did not predict
-    m.identity_err = (m.claim_edge + m.improb) - gross;
+    // EXIT-AWARE IDENTITY (2026-12-02, found on LIVE): a trade that is SOLD before
+    // settlement never pays the 1 that the settlement identity assumes - its proceeds are
+    // a sale price (0.48, 0.68, 0.96 ...). The general form works for both:
+    //     gross = exit - p = (fair - p) + (exit - fair)
+    //                        ^claim edge   ^outcome vs our claim
+    // At settlement exit = 1, so the second atom becomes exactly the old 1 - fair.
+    m.exit_ct = exitCt(t);
+    m.settled = m.exit_ct != null && m.exit_ct > 0.995;
+    m.claim_edge = m.fair - p;
+    m.outcome = m.exit_ct == null ? null : m.exit_ct - m.fair;
+    m.improb = m.settled ? 1 - m.fair : null;          // only defined when held to settlement
+    m.identity_err = (m.outcome == null) ? null : (m.claim_edge + m.outcome) - gross;
     m.concession_usd = Math.max(0, m.claim_edge) * q;
     m.share = gross !== 0 ? m.claim_edge / gross : null;   // how much of the win we claimed
   }
@@ -155,7 +172,7 @@ function molecule(t) {
 // ---- summary ---------------------------------------------------------------
 function summarize(rows) {
   const mols = rows.map(molecule).filter(Boolean);
-  const bucket = () => ({ n: 0, won: 0, gross: 0, net: 0, concession: 0, share: 0, improb: 0, known: 0, fee_missing: 0 });
+  const bucket = () => ({ n: 0, won: 0, gross: 0, net: 0, concession: 0, share: 0, outcome: 0, known: 0, fee_missing: 0 });
   const cls = {};
   const band = {};
   for (const m of mols) {
@@ -170,7 +187,7 @@ function summarize(rows) {
       if (m.claim_edge != null) {
         g.known++;
         g.concession += m.concession_usd;
-        g.improb += m.improb;
+        g.outcome += (m.outcome == null ? 0 : m.outcome);
         if (m.share != null) g.share += m.share;
       }
     }
@@ -181,7 +198,7 @@ function summarize(rows) {
     gross_ct: g.n ? g.gross / g.n : 0,
     net_ct: g.n ? g.net / g.n : 0,
     concession_usd: g.concession,
-    mean_improb: g.known ? g.improb / g.known : null,
+    mean_outcome: g.known ? g.outcome / g.known : null,
     mean_share: g.known ? g.share / g.known : null,
     fee_missing: g.fee_missing,
   });
@@ -199,7 +216,12 @@ function summarize(rows) {
     winner_atoms: winners.length ? {
       mean_gross_ct: winners.reduce((a, m) => a + m.gross_ct, 0) / winners.length,
       mean_claim_edge: winners.reduce((a, m) => a + m.claim_edge, 0) / winners.length,
-      mean_improb: winners.reduce((a, m) => a + m.improb, 0) / winners.length,
+      mean_outcome: winners.reduce((a, m) => a + (m.outcome || 0), 0) / winners.length,
+      mean_improb: (() => {
+        const st = winners.filter(m => m.improb != null);
+        return st.length ? st.reduce((a, m) => a + m.improb, 0) / st.length : null;
+      })(),
+      settled_winners: winners.filter(m => m.settled).length,
       concession_usd: winners.reduce((a, m) => a + m.concession_usd, 0),
       fee_missing: winners.filter(m => m.fee_missing).length,
     } : null,
@@ -208,5 +230,5 @@ function summarize(rows) {
   };
 }
 
-module.exports = { CLASS_RULES, grossCt, feeCt, classify, bandOf, molecule, summarize };
+module.exports = { CLASS_RULES, grossCt, exitCt, feeCt, classify, bandOf, molecule, summarize };
 

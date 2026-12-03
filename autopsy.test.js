@@ -64,4 +64,22 @@ assert.strictEqual(s.by_band.HIGH.n, 40);
 m = A.molecule({ id: 9, side: 'YES', quantity: 5, entry_price: 0.4, pnl: 3, fair_at_entry: 0.7 });
 assert.ok(Math.abs(m.gross_ct - 0.6) < 1e-9);
 
-console.log('AUTOPSY tests: identity, fee recovery, rounding, taxonomy, aggregation passed');
+// EARLY EXIT (found on LIVE 2026-12-02): a winner SOLD before settlement gets proceeds at
+// a sale price, not 1. The identity must still close, with "outcome" = exit - fair.
+const sold = { id: 4, side: 'YES', quantity: 1, entry_price: 0.64, cost_basis: 0.64, proceeds: 0.963, pnl: 0.3205, fair_at_entry: 0.669 };
+m = A.molecule(sold);
+assert.strictEqual(m.settled, false, 'proceeds 0.963/contract is a sale, not a settlement');
+assert.ok(Math.abs(m.exit_ct - 0.963) < 1e-9);
+assert.ok(Math.abs(m.gross_ct - 0.323) < 1e-9);
+assert.ok(Math.abs(m.claim_edge - 0.029) < 1e-9);
+assert.ok(Math.abs(m.outcome - (0.963 - 0.669)) < 1e-9, 'outcome = exit - fair');
+assert.ok(Math.abs(m.identity_err) < 1e-9, 'exit-aware identity must close: err=' + m.identity_err);
+assert.strictEqual(m.improb, null, 'improbability is only defined at settlement');
+
+// A settled winner keeps the old reading: outcome == 1 - fair.
+m = A.molecule(win);
+assert.strictEqual(m.settled, true);
+assert.ok(Math.abs(m.outcome - (1 - 0.8)) < 1e-9);
+assert.ok(Math.abs(m.improb - 0.2) < 1e-9);
+
+console.log('AUTOPSY tests: identity, fee recovery, rounding, taxonomy, aggregation, early-exit passed');
