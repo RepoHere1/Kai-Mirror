@@ -995,3 +995,14 @@ Run `node lane_evidence.js` (in KaiAnalyze) to re-derive; never trust these pros
 > success, queued for more sample), `sub-4c-edge` **REFUTED at −7.40 c/ct** (the vaccine
 > floor holds, and it held against me — I was the one who wanted it lowered).
 
+
+---
+
+> **EXIT LAW (2026-12-02)** - WE HOLD TO EXPIRY. BOTH BOOKS. NO EXCEPTIONS.
+> Operator: "irradicate any early exit shit from live we hold to expire as the LAW of
+> both books write it down so that never happens again." Enforced in code by
+> `exit_law.js`: every close path calls `assertHold()` and any reason that is not a
+> terminal exchange event is refused and logged. `stop_loss`, `take_profit`,
+> `trail_stop` are stripped from the runtime at every boot, because a version-controlled
+> risk config (or a copy from the other book) could otherwise re-arm them - and on
+> 2026-12-02 it did. Read `EXIT_LAW.md`. Tests: `node exit_law.test.js`.

@@ -43,6 +43,9 @@ const paperRebaseMod = require('./paper_rebase');
 const calibrationMod = require('./calibration');
 const harvesterMod = require('./harvester');
 const certainty = require('./certainty');
+// EXIT LAW (2026-12-02): we hold to expiry. Every close path calls assertHold() and any
+// non-terminal reason is refused. See exit_law.js and EXIT_LAW.md.
+const EXIT_LAW = require('./exit_law');
 // ===========================================================================
 // ERADICATED SUBSYSTEMS (operator order 2026-12-01): lottery, arb logger, whale flow.
 //
@@ -1059,6 +1062,13 @@ function loadState() {
   return base;
 }
 let state = loadState();
+// EXIT LAW AT BOOT (2026-12-02): a version-controlled risk config - or a copy from the
+// other book - may carry stop_loss / take_profit / trail_stop. They are stripped here so
+// the file cannot re-arm a fee exit behind the operator's back. Any change is logged.
+const EXIT_LAW_STRIPPED = EXIT_LAW.neutralize(state.runtime);
+if (EXIT_LAW_STRIPPED.length) {
+  console.error('[EXIT_LAW] config asked for early exits - stripped: ' + EXIT_LAW_STRIPPED.join(', '));
+}
 global.__KAI_TRADE_BLOCKED = !!state.safe_mode;
 // The boot note goes straight to crash.log and NEVER through log(): log() touches
 // structures (provLog) that are not initialised yet at this point of module load,
@@ -2350,6 +2360,9 @@ function exitInstant(pos, reason) {
 }
 
 function closeDryPosition(pos, exitPrice, reason, result) {
+  // EXIT LAW (2026-12-02): hold to expiry, both books. A close that is not a terminal
+  // exchange event is refused here, before the position is touched.
+  if (!EXIT_LAW.assertHold(reason, { fn: 'closeDryPosition', market_id: pos && pos.market_id, exit: exitPrice })) return false;
   const idx = state.dry.positions.indexOf(pos);
   if (idx === -1) return;
   state.dry.positions.splice(idx, 1);
@@ -3240,6 +3253,11 @@ function createScannerEntry(market_id, entry_price, quantity, fair_at_entry, edg
 }
 
 function closeScannerPosition(position_id, exit_price, exit_reason) {
+  // EXIT LAW (2026-12-02): same guard as the lane book. The scanner book (certainty /
+  // sniper) is not exempt from holding to expiry.
+  if (!EXIT_LAW.assertHold(exit_reason, { fn: 'closeScannerPosition', position_id, exit: exit_price })) {
+    return { error: 'EXIT LAW: refused early exit (' + exit_reason + '); hold to expiry' };
+  }
   const mode = state.mode;
   const book = state.scanner_book[mode];
   if (!book) return { error: 'Book not found for mode: ' + mode };
