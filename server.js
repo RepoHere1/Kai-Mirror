@@ -46,6 +46,8 @@ const certainty = require('./certainty');
 // EXIT LAW (2026-12-02): we hold to expiry. Every close path calls assertHold() and any
 // non-terminal reason is refused. See exit_law.js and EXIT_LAW.md.
 const EXIT_LAW = require('./exit_law');
+// FEE LAW (2026-12-03): the paper book books the fees LIVE would pay, so its P&L is net.
+const FEES = require('./fees');
 // ===========================================================================
 // ERADICATED SUBSYSTEMS (operator order 2026-12-01): lottery, arb logger, whale flow.
 //
@@ -2399,6 +2401,12 @@ function closeDryPosition(pos, exitPrice, reason, result) {
     settled_price: reason === 'settled' ? exitPrice : null,
     settlement_source: reason === 'settled' ? 'kalshi' : null,
   };
+  // FEE LAW (2026-12-03): book the fee LIVE would actually pay BEFORE the row is stored.
+  // Kalshi charges 0.07*P*(1-P) per contract on the way in and nothing at settlement, so a
+  // hold-to-expiry book pays the entry fee only. This makes `pnl` NET, which is the only
+  // form in which expectancy means anything: the gross ledger flattered every number the
+  // lab reported by roughly 1-2 c/ct across 2,527 rows.
+  FEES.book(trade, { enabled: !(state.runtime && state.runtime.fees_booked === false), rate: (state.runtime && Number(state.runtime.fee_rate)) || undefined });
   state.dry.closed.push(trade);
   
   // Update lane equity curve for charts
@@ -3342,6 +3350,11 @@ function closeScannerPosition(position_id, exit_price, exit_reason) {
 
   // Update book
   book.positions.splice(idx, 1);
+  // FEE LAW (2026-12-03): the scanner book (certainty / sniper) pays fees too. Same rule:
+  // entry fee only, pnl becomes net. Without this, certainty's measured -5.34 c/ct would
+  // still be understated, since every one of its trades is a pricey 0.85-0.95 entry where the
+  // fee is largest relative to the edge.
+  FEES.book(trade, { enabled: !(state.runtime && state.runtime.fees_booked === false), rate: (state.runtime && Number(state.runtime.fee_rate)) || undefined });
   book.closed_trades.push(trade);
   // THE CERTAINTY LEDGER: settle the claim the lane made at entry, so the lane
   // measures its own win rate instead of asserting one.
