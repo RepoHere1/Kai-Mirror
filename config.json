@@ -3,7 +3,7 @@
   "runtime": {
     "clip": 20,
     "min_edge": 0.0005,
-    "max_price": 0.97,
+    "max_price": 0.6,
     "min_price": 0.05,
     "stop_loss": null,
     "max_exposure_pct": 0.99,
@@ -34,16 +34,16 @@
       "_sizing": "2026-11-27: certainty sized as % of shared bankroll (2.5%/order, 5% ceiling, 30% lane budget), not a fixed .05."
     },
     "trading_hours": {
-      "_comment": "C0 refresh 2026-11-16 (crowd brain, operator-approved spec): shadow scoreboard n=1842 graded. good_utc drops 15Z (-1.3c/ct n=190) and admits 22Z/0Z/5Z/4Z (+14.0/+13.9/+11.1/+9.7c/ct, n>=80 each). blocked_utc adds 17Z (-9.6c/ct n=238, the worst hour; spec evidence '17Z/9Z/23Z bleed'). 21Z stays blocked by the trading-hours law even though the detective's own_db shows +0.24/ct there - the blocking law wins (2026-11-14 precedent).",
-      "blocked_utc": [],
+      "blocked_utc": [
+        3,
+        11
+      ],
       "good_utc": [
-        0,
-        4,
+        2,
         5,
-        13,
-        16,
-        20,
-        22
+        9,
+        10,
+        12
       ]
     },
     "taker_min_edge": 0.001,
@@ -112,7 +112,8 @@
     "trail_stop": false,
     "lane_max_concurrent": 6,
     "fees_booked": true,
-    "fee_rate": 0.07
+    "fee_rate": 0.07,
+    "yes_min_edge": 0.02
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",

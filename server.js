@@ -2668,7 +2668,15 @@ async function engineTick() {
     // Lane-specific edge threshold (DRY: looser for analysis). The registry
     // may impose a HIGHER floor (2026-11-11 hyperliquid_1h rewire: its config
     // floor of 0.0005 was effectively no requirement at all).
-    const minEdge = Math.max(lc.min_edge ?? state.runtime.min_edge, lane.minEdgeFloor || 0);
+    // SIDE-AWARE EDGE FLOOR (2026-12-03). Measured net of fees over 1,552 settled trades:
+    // NO +6.31 c/ct on 1,147 trades, YES -3.70 c/ct on 405 trades (-$136.28). The YES side is
+    // not a bad strategy, it is a side that needs MORE evidence before it pays - so it gets a
+    // higher bar rather than a ban. runtime.yes_min_edge (default 0 = off) raises the floor
+    // for YES only; no lane is closed and NO is untouched.
+    const yesFloor = (String(side).toUpperCase() === 'YES')
+      ? Math.max(0, Number(state.runtime.yes_min_edge) || 0)
+      : 0;
+    const minEdge = Math.max(lc.min_edge ?? state.runtime.min_edge, lane.minEdgeFloor || 0, yesFloor);
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
     
     // Lane-specific confidence threshold (DRY: looser for analysis)
