@@ -14,18 +14,14 @@ $port = 8787
 # x 0.25 safety = 10 req/s, which leaves the key's budget to the book spending real money.
 # THE PERMANENT FIX is a second Kalshi key for the paper book; until the operator creates
 # one, this throttle is what keeps LIVE able to read its own balance.
-# RE-MEASURED (2026-12-04) - and the measurement inverted the previous conclusion.
-# Straight from this key's own 429 headers: x-ratelimit-limit=600, x-ratelimit-cost=50 and
-# x-ratelimit-reset=2.84 for a 50-token read => the account refills ~17.6 read tokens/s, NOT the
-# 200/s that was assumed from /account/limits. At the old 10 t/s (40 x 0.25) a single filtered
-# /markets read (50 tokens) still ate five seconds of budget, and at 30 t/s the book 429'd
-# itself instantly (spent 3,190 tokens in 170s with bucket remaining=0).
-# The lesson: the read budget cannot be raised by asking for more rate - it is ~17.6 t/s for the
-# whole account, shared with the LIVE book that spends real money. So DRY fixes the DEMAND side
-# instead (server.js markDryPositions now marks only the 8 nearest-to-close tickers per pass,
-# 1,550 -> 400 tokens per cycle) and paces at 15 t/s with a one-ladder bucket, leaving ~2.6 t/s
-# of headroom for LIVE's balance and position reads.
-$env:KAI_KALSHI_TPS = '60'
+# FAIR SHARE (2026-12-04). Measured truth: this account refills ~17.6 read tokens/s (its own
+# 429 headers say cost=50, reset=2.84), and BOTH books spend from it. DRY at 15 t/s starved
+# LIVE - the real-money book's /portfolio/balance came back HTTP 429 with cash 12 minutes
+# stale. 32 x 0.25 = 8 t/s here plus LIVE's 8 leaves ~1.6 tokens/s of slack, which is what
+# keeps the money book able to read its own balance. Demand was cut to match (mark_batch 5,
+# ladder TTL 300s), because the only real fix for a fixed budget is to spend less of it.
+# BUCKET 240 keeps the cap at 60 tokens - one whole 50-token ladder read.
+$env:KAI_KALSHI_TPS = '32'
 $env:KAI_KALSHI_BUCKET = '240'
 
 # Kill any existing node on this port

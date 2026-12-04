@@ -1538,7 +1538,7 @@ async function marketsForSeries(series, limit) {
   // Static-only cache (the live book streams in via quote_stream). A FAILED fetch
   // still cools down for 180s: under 429 saturation a failing series re-hammered
   // every 30s kept the account budget permanently exhausted.
-  if (hit && Date.now() - hit.at < (hit.source === 'error' ? 180000 : 240000)) return sliceMarkets(hit, want);
+  if (hit && Date.now() - hit.at < (hit.source === 'error' ? 180000 : 300000)) return sliceMarkets(hit, want);
   try {
     const r = await kalshi.get('/markets', { query: { limit: canon, status: 'open', series_ticker: series }, ttlMs: 2500, label: 'GET /markets series=' + series });
     const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
