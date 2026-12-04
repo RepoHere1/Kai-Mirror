@@ -94,7 +94,16 @@ function BalTxt($v) {
   if ($null -eq $v) { return '?' }
   return ([Math]::Round([double]$v, 2)).ToString()
 }
-function Line([string]$color, [string]$text) {
+# PnL RENDER (operator order 2026-12-04): every per-line result carries the DOLLAR SIGN and a
+# space after the equals, with the sign kept inside the number: PnL= $26.13 / PnL= -$26.13.
+# BalTxt stays the bare-number helper for column math; this is the display form for money.
+function PnlTxt($v) {
+  if ($null -eq $v) { return '?' }
+  try { $x = [double]$v } catch { return '?' }
+  $a = [Math]::Abs([Math]::Round($x, 2)).ToString('0.00')
+  if ($x -lt 0) { return ('-$' + $a) }
+  return ('$' + $a)
+}function Line([string]$color, [string]$text) {
   Write-Host ("[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag) -NoNewline -ForegroundColor DarkGray
   Write-Host $text -ForegroundColor $color
 }
@@ -285,7 +294,7 @@ while ($true) {
         # make any loss be red instead"). This painted a FLAT close (+/-0.00) red as if
         # it were a loss; flat is now grey. Red is reserved for pnl < 0 across the tape.
         $col = if ([double]$t.pnl -gt 0) { 'Green' } elseif ([double]$t.pnl -lt 0) { 'Red' } else { 'DarkGray' }
-        Line $col ("CLOSE {0} in={1} out={2} qty={3} pnl={4} [{5}]  scanner free cash `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, $t.pnl, $t.exit_reason, (BalTxt $nb.book.balance))
+        Line $col ("CLOSE {0} in={1} out={2} qty={3} PnL= {4} [{5}]  scanner free cash `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, (PnlTxt $t.pnl), $t.exit_reason, (BalTxt $nb.book.balance))
       }
     }
 
@@ -332,7 +341,7 @@ while ($true) {
       if (-not $knownRT[$key]) {
         $knownRT[$key] = $true
         $col = if ([double]$t.pnl -gt 0) { 'Green' } elseif ([double]$t.pnl -lt 0) { 'Red' } else { 'DarkGray' }
-        Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} pnl={5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, $t.pnl, $t.exit_reason)
+        Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} PnL= {5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, (PnlTxt $t.pnl), $t.exit_reason)
       }
     }
     if ($rt.total_pnl -ne $null) { $lastLanePnl = [double]$rt.total_pnl }
@@ -364,7 +373,7 @@ while ($true) {
           # result) - it gets real labels, never blank fields.
           $outTxt = if ($e.outcome) { $e.outcome } else { 'SWEPT' }
           $pnlTxt = if ($null -ne $e.pnl) { $e.pnl } else { 'n/a' }
-          $shadowTxt = "SHADOW {0} {1} {2} @{3} pnl={4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, $pnlTxt, $e.strategy
+          $shadowTxt = "SHADOW {0} {1} {2} @{3} PnL= {4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, (PnlTxt $pnlTxt), $e.strategy
           $scol = if ($e.outcome -eq 'WIN') { 'Green' } else { 'White' }
           Line $scol $shadowTxt
         }
