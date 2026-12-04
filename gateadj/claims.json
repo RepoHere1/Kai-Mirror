@@ -242,5 +242,103 @@
       }
     ],
     "note": "n=373 -1.74 c/ct t=-0.80. Directly contradicts the idea that loosening max_price to 0.97 is a win."
+  },
+  {
+    "opened_at": "2026-12-04T09:10:28.313Z",
+    "verdicts": [
+      {
+        "at": "2026-12-04T09:10:33.718Z",
+        "n": 515,
+        "cpt": -0.01397013798377231,
+        "t": -0.6819795299403435,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "yes-side-loses",
+    "claim": "The YES side loses money net of fees while NO carries the book.",
+    "where": {
+      "side": "YES"
+    },
+    "note": "Measured 2026-12-03: YES -3.70 c/ct over 405 settled (-136.28) vs NO +6.31 over 1,147. Gate applied: runtime.yes_min_edge 0.02 raises the YES bar only."
+  },
+  {
+    "opened_at": "2026-12-04T09:10:28.317Z",
+    "verdicts": [
+      {
+        "at": "2026-12-04T09:10:33.936Z",
+        "n": 162,
+        "cpt": -0.01737570344008792,
+        "t": -0.4697999496052917,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "hour-03-loses",
+    "claim": "The 03Z hour is a losing cell.",
+    "where": {
+      "opened": {
+        "matches": "T03:"
+      }
+    },
+    "note": "Measured 2026-12-03: 03Z -11.15 c/ct over 71 settled (-364.78). Gate applied: trading_hours.blocked_utc includes 3."
+  },
+  {
+    "opened_at": "2026-12-04T09:10:28.317Z",
+    "verdicts": [
+      {
+        "at": "2026-12-04T09:10:34.094Z",
+        "n": 117,
+        "cpt": -0.14108882775472337,
+        "t": -3.2087915182256337,
+        "verdict": "refute"
+      }
+    ],
+    "id": "hour-11-loses",
+    "claim": "The 11Z hour is a losing cell.",
+    "where": {
+      "opened": {
+        "matches": "T11:"
+      }
+    },
+    "note": "Measured 2026-12-03: 11Z -20.20 c/ct over 58 settled (-377.13). Gate applied: trading_hours.blocked_utc includes 11."
+  },
+  {
+    "opened_at": "2026-12-04T09:10:28.317Z",
+    "verdicts": [
+      {
+        "at": "2026-12-04T09:10:33.727Z",
+        "n": 897,
+        "cpt": -0.01062604822331667,
+        "t": -0.7631576489322441,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "above-60c-loses",
+    "claim": "Paying 60c or more per contract is negative expectancy net of fees.",
+    "where": {
+      "entry_price": {
+        "gte": 0.6
+      }
+    },
+    "note": "Measured 2026-12-03: 0.60-0.75 -1.10 c/ct over 443, 0.75+ -0.48 over 354, versus +4.88 to +30.48 for every band below 0.60. Gate applied: DRY max_price 0.97 -> 0.60."
+  },
+  {
+    "opened_at": "2026-12-04T09:10:28.317Z",
+    "verdicts": [
+      {
+        "at": "2026-12-04T09:10:33.926Z",
+        "n": 546,
+        "cpt": 0.10094107519468998,
+        "t": 5.08701063260942,
+        "verdict": "unstable"
+      }
+    ],
+    "id": "good-hours-pay",
+    "claim": "The 02/05/09/10/12Z hours pay better than the book average.",
+    "where": {
+      "opened": {
+        "matches": "T(02|05|09|10|12):"
+      }
+    },
+    "note": "Measured 2026-12-03: 05Z +23.85, 02Z +17.69, 09Z +24.28, 10Z +16.50, 12Z +12.36 against an all-hours +3.70. Gate applied: good_utc [2,5,9,10,12] (1.5x slot boost)."
   }
 ]

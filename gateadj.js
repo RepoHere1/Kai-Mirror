@@ -189,6 +189,12 @@ function matcher(where) {
     ne: (v, x) => String(v) !== String(x),
     in: (v, x) => Array.isArray(x) && x.map(String).includes(String(v)),
     not_in: (v, x) => Array.isArray(x) && !x.map(String).includes(String(v)),
+    // REGEX (2026-12-03): hour cells and other time slices cannot be expressed with comparison
+    // operators, and "does 03Z lose?" is exactly the kind of claim this register exists for.
+    // Guarded so a malformed pattern makes the claim match nothing rather than throw.
+    matches: (v, pattern) => {
+      try { return new RegExp(String(pattern)).test(String(v == null ? '' : v)); } catch (e) { return false; }
+    },
   };
   return row => {
     for (const field of Object.keys(where || {})) {

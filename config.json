@@ -35,7 +35,6 @@
     },
     "trading_hours": {
       "blocked_utc": [
-        3,
         11
       ],
       "good_utc": [
