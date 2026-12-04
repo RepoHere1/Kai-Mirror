@@ -698,6 +698,15 @@ async function get(route, opts) {
       // means we refused to spend an unpaid request, so the fallback chain must
       // stop here too - otherwise the pacing was pointless.
       if (e && (e.breaker || e.paced)) throw e;
+      // A plain 429 IS a budget verdict, not a signature failure (2026-12-04). Falling
+      // through it spent two more 50-token reads to learn nothing: the unsigned path shares
+      // this IP's read budget, so it 429s too, and the demo venue cannot serve these markets
+      // at all - it failed every time with 'DECODER routines::unsupported' because the DRY
+      // account now signs Ed25519. Each ladder 429 therefore cost 50 tokens for the real try
+      // plus 100 tokens of guaranteed-useless retries, which is how one starvation became a
+      // storm. The mirror still degrades to unsigned/demo on a 401/403, where a key really is
+      // unusable - just not when the answer is simply 'you are over budget'.
+      if (e && Number(e.status) === 429) throw e;
     }
     // UNSIGNED FALLBACK - only when the signature itself failed (401/403), i.e.
     // no key is usable for this route. Kept so the mirror degrades instead of
