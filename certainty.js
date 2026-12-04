@@ -328,6 +328,10 @@ const DEFAULTS = {
   min_prob: 0.95,          // the bought side must be this certain (pessimistic p)
   max_price: 0.97,         // never pay more than this (a 0.99 is a 1c edge)
   min_margin: 0.02,        // p - price - fee must clear this
+  max_margin: null,        // OVERCONFIDENCE CAP (2026-12-03): refuse when the claimed
+                           // margin is absurdly large. Measured: margin >= 0.15 ran
+                           // -9.68 c/ct over 119 trades while 0.05-0.15 ran break-even.
+                           // null = off; a book opts in by setting it.
   min_tau_sec: 10,         // final seconds are allowed: the feed-age gate below
                            // (OPERATOR ORDER 2026-11-14 "do 1 through 7") is the
                            // guard there, not the clock
@@ -386,6 +390,14 @@ function buildCandidates(input, cfgIn) {
     else if (prob < cfg.min_prob) c.reason = 'prob_below_floor p=' + prob.toFixed(4);
     else if (price > cfg.max_price) c.reason = 'price_above_cap ' + price.toFixed(3);
     else if (margin < cfg.min_margin) c.reason = 'margin_below_min ' + margin.toFixed(4);
+    // MAX MARGIN — THE OVERCONFIDENCE CAP (2026-12-03). Mirror of min_margin, and the one
+    // gate this lane actually needed. Measured on 262 settled certainty trades since
+    // 2026-11-20: claimed edge (fair - price) 0.05-0.15 => -0.13 c/ct (break-even, n=92),
+    // but claimed edge >= 0.15 => -9.68 c/ct (n=119) - the lane's entire -$14.00 loss, in
+    // the cell where the model was MOST certain of a bargain. Confidence does not scale
+    // with correctness here; it INVERTS. Default null = off, so nothing changes until a
+    // book sets it.
+    else if (cfg.max_margin != null && margin > Number(cfg.max_margin)) c.reason = 'margin_above_cap overconfident ' + margin.toFixed(4);
     else if (tau < cfg.min_tau_sec) c.reason = 'too_close_to_expiry';
     else if (tau > cfg.max_tau_sec) c.reason = 'not_near_expiry';
     else { c.ok = true; c.reason = 'certainty'; }
