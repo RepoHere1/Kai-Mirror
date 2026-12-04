@@ -72,7 +72,7 @@
       "min_n": 20,
       "min_cents": 0
     },
-    "entry_cooldown_sec": 8,
+    "entry_cooldown_sec": 5,
     "loss_cooldown_sec": 30,
     "order_max_dollars": 25,
     "kelly_cap": 0.9,
@@ -88,12 +88,12 @@
     "min_tau_sec": 5,
     "anti_stack_cap": 12,
     "cluster_cap": 20,
-    "max_market_entries": 60,
+    "max_market_entries": 120,
     "scanner_anti_stack": 8,
     "prob_floor": 0.01,
     "maker_only": false,
     "alpha_clamp": false,
-    "scanner_cluster_cap": 20,
+    "scanner_cluster_cap": 30,
     "risk_pct_per_trade": 0.05,
     "round_risk_pct": 0.2,
     "conviction_ref_edge": 0.06,
@@ -106,13 +106,14 @@
       "enabled": false
     },
     "take_profit": null,
-    "min_hold_sec": 30,
+    "min_hold_sec": 15,
     "max_hold_sec": 600,
     "trail_stop": false,
     "lane_max_concurrent": 6,
     "fees_booked": true,
     "fee_rate": 0.07,
-    "yes_min_edge": 0.02
+    "yes_min_edge": 0.02,
+    "learn_enabled": true
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",

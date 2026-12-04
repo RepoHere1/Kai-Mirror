@@ -48,6 +48,10 @@ const certainty = require('./certainty');
 const EXIT_LAW = require('./exit_law');
 // FEE LAW (2026-12-03): the paper book books the fees LIVE would pay, so its P&L is net.
 const FEES = require('./fees');
+// LEARN (2026-12-03): the adaptive layer. The policy path and switch are resolved AFTER state
+// loads (see "LEARN AT BOOT" below) - HERE and state do not exist yet at this point in the file,
+// and referencing them here threw a TDZ error on the first attempt.
+const LEARN = require('./learn');
 // ===========================================================================
 // ERADICATED SUBSYSTEMS (operator order 2026-12-01): lottery, arb logger, whale flow.
 //
@@ -1071,6 +1075,13 @@ const EXIT_LAW_STRIPPED = EXIT_LAW.neutralize(state.runtime);
 if (EXIT_LAW_STRIPPED.length) {
   console.error('[EXIT_LAW] config asked for early exits - stripped: ' + EXIT_LAW_STRIPPED.join(', '));
 }
+// LEARN AT BOOT (2026-12-03): the adaptive layer's policy file and switch. Resolved here, after
+// state exists, because both need runtime and the repo path. Absent file = no interference;
+// runtime.learn_enabled=false = no interference.
+const LEARN_FILE = path.join(HERE, 'learn', 'policy.json');
+const LEARN_ON = !(state.runtime && state.runtime.learn_enabled === false);
+console.log('[LEARN] adaptive gate ' + (LEARN_ON ? 'ON' : 'OFF') + ' — policy ' +
+  (fs.existsSync(LEARN_FILE) ? 'loaded (' + path.basename(LEARN_FILE) + ')' : 'not built yet (run: node learn_run.js update)'));
 global.__KAI_TRADE_BLOCKED = !!state.safe_mode;
 // The boot note goes straight to crash.log and NEVER through log(): log() touches
 // structures (provLog) that are not initialised yet at this point of module load,
@@ -2679,6 +2690,19 @@ async function engineTick() {
     const minEdge = Math.max(lc.min_edge ?? state.runtime.min_edge, lane.minEdgeFloor || 0, yesFloor);
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
     
+    // LEARN GATE (2026-12-03): the adaptive layer's verdict on THIS cell, read from
+    // learn/policy.json (mtime-cached, so the books adapt without a restart and deleting the
+    // file restores pre-learn behaviour). The policy never closes a lane - it denies a
+    // lane+side+price-band cell that has lost with enough evidence, and boosts cells that have
+    // paid. Cells still learning (n < MIN_N) are ALLOWED, because a cell we refuse to trade is
+    // a cell we can never learn about.
+    if (LEARN_ON) {
+      const pol = LEARN.loadPolicy(LEARN_FILE);
+      const lv = LEARN.consult(pol, lane.name, side, price);
+      if (!lv.allow) { ls.skips++; ls.last_skip = lv.why; continue; }
+      if (lv.boost) log('learn_boost', { lane: lane.name, ticker: q.ticker, cell: lv.key, adj: lv.cell.adj, t: lv.cell.t, n: lv.cell.n });
+    }
+
     // Lane-specific confidence threshold (DRY: looser for analysis)
     const minConf = lc.min_confidence ?? 0.3;
     if (result.confidence < minConf) { ls.skips++; ls.last_skip = 'low confidence (' + result.confidence.toFixed(2) + ' < ' + minConf + ')'; continue; }

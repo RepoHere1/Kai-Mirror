@@ -1,0 +1,2191 @@
+{
+ "at": "2026-12-04T19:59:15.946Z",
+ "source": "Kai-Mirror",
+ "rows": 3025,
+ "prior_cpt": 2.936,
+ "params": {
+  "SHRINK_K": 20,
+  "MIN_N": 40,
+  "MIN_N_BOOST": 60,
+  "T_DENY": -1.5,
+  "T_BOOST": 2
+ },
+ "deny": [
+  "maker_harvester|NO|0.40-0.45",
+  "maker_harvester|NO|0.45-0.50"
+ ],
+ "boost": [
+  "btc_1h_updown|NO|0.45-0.50"
+ ],
+ "cells": {
+  "xrp_updown|YES|0.45-0.50": {
+   "n": 10,
+   "ev": 13.925,
+   "adj": 6.599,
+   "t": 0.91,
+   "wr": 60,
+   "usd": -1.41,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.55-0.60": {
+   "n": 17,
+   "ev": 8.681,
+   "adj": 5.576,
+   "t": 0.77,
+   "wr": 64.7,
+   "usd": 75.96,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.55-0.60": {
+   "n": 9,
+   "ev": 13.491,
+   "adj": 6.212,
+   "t": 0.91,
+   "wr": 66.7,
+   "usd": 57.23,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.70-0.75": {
+   "n": 3,
+   "ev": -9.055,
+   "adj": 1.372,
+   "t": -0.27,
+   "wr": 66.7,
+   "usd": -20.24,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.75-0.80": {
+   "n": 4,
+   "ev": -4.18,
+   "adj": 1.75,
+   "t": -0.17,
+   "wr": 75,
+   "usd": -9.94,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|NO|0.15-0.20": {
+   "n": 1,
+   "ev": -19.036,
+   "adj": 1.89,
+   "t": 0,
+   "wr": 0,
+   "usd": -10.47,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.40-0.45": {
+   "n": 39,
+   "ev": 17.419,
+   "adj": 12.51,
+   "t": 2.19,
+   "wr": 61.5,
+   "usd": 432.84,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.40-0.45": {
+   "n": 7,
+   "ev": 13.022,
+   "adj": 5.551,
+   "t": 0.64,
+   "wr": 57.1,
+   "usd": 73.52,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.45-0.50": {
+   "n": 98,
+   "ev": 5.734,
+   "adj": 5.26,
+   "t": 1.14,
+   "wr": 55.1,
+   "usd": 25.19,
+   "verdict": "neutral"
+  },
+  "hyperliquid_updown|NO|0.45-0.50": {
+   "n": 67,
+   "ev": 5.645,
+   "adj": 5.022,
+   "t": 0.93,
+   "wr": 55.2,
+   "usd": 31.89,
+   "verdict": "neutral"
+  },
+  "eth_updown|NO|0.35-0.40": {
+   "n": 11,
+   "ev": 6.315,
+   "adj": 4.135,
+   "t": 0.4,
+   "wr": 45.5,
+   "usd": -31.4,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.45-0.50": {
+   "n": 101,
+   "ev": 7.374,
+   "adj": 6.641,
+   "t": 1.48,
+   "wr": 56.4,
+   "usd": 112.65,
+   "verdict": "neutral"
+  },
+  "btc_1h_updown|NO|0.45-0.50": {
+   "n": 71,
+   "ev": 12.35,
+   "adj": 10.281,
+   "t": 2.13,
+   "wr": 62,
+   "usd": 477.59,
+   "verdict": "boost"
+  },
+  "xrp_updown|NO|0.40-0.45": {
+   "n": 59,
+   "ev": 11.672,
+   "adj": 9.46,
+   "t": 1.78,
+   "wr": 55.9,
+   "usd": 245.08,
+   "verdict": "neutral"
+  },
+  "eth_updown|YES|0.45-0.50": {
+   "n": 7,
+   "ev": -34.429,
+   "adj": -6.751,
+   "t": -2.47,
+   "wr": 14.3,
+   "usd": -53.69,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.35-0.40": {
+   "n": 17,
+   "ev": 25.556,
+   "adj": 13.329,
+   "t": 2.17,
+   "wr": 64.7,
+   "usd": -35.15,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.40-0.45": {
+   "n": 28,
+   "ev": 5.551,
+   "adj": 4.461,
+   "t": 0.58,
+   "wr": 50,
+   "usd": -16.74,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.30-0.35": {
+   "n": 4,
+   "ev": 15.61,
+   "adj": 5.049,
+   "t": 0.54,
+   "wr": 50,
+   "usd": 49.05,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.30-0.35": {
+   "n": 10,
+   "ev": 25.971,
+   "adj": 10.614,
+   "t": 1.6,
+   "wr": 60,
+   "usd": 153.55,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.45-0.50": {
+   "n": 10,
+   "ev": -28.525,
+   "adj": -7.551,
+   "t": -2.12,
+   "wr": 20,
+   "usd": -74.05,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.45-0.50": {
+   "n": 15,
+   "ev": 10.933,
+   "adj": 6.363,
+   "t": 0.83,
+   "wr": 60,
+   "usd": 9.53,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.40-0.45": {
+   "n": 6,
+   "ev": -27.695,
+   "adj": -4.132,
+   "t": -1.65,
+   "wr": 16.7,
+   "usd": -19.66,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.35-0.40": {
+   "n": 41,
+   "ev": -2.472,
+   "adj": -0.699,
+   "t": -0.32,
+   "wr": 36.6,
+   "usd": 64.72,
+   "verdict": "neutral"
+  },
+  "eth_updown|YES|0.30-0.35": {
+   "n": 2,
+   "ev": 16.72,
+   "adj": 4.189,
+   "t": 0.34,
+   "wr": 50,
+   "usd": 48.76,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.40-0.45": {
+   "n": 24,
+   "ev": 9.44,
+   "adj": 6.484,
+   "t": 0.91,
+   "wr": 54.2,
+   "usd": 129.79,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.40-0.45": {
+   "n": 61,
+   "ev": 3.275,
+   "adj": 3.191,
+   "t": 0.51,
+   "wr": 47.5,
+   "usd": 78.35,
+   "verdict": "neutral"
+  },
+  "btc_updown|NO|0.45-0.50": {
+   "n": 94,
+   "ev": 5.696,
+   "adj": 5.212,
+   "t": 1.11,
+   "wr": 55.3,
+   "usd": 166.5,
+   "verdict": "neutral"
+  },
+  "eth_updown|NO|0.45-0.50": {
+   "n": 49,
+   "ev": 3.672,
+   "adj": 3.459,
+   "t": 0.51,
+   "wr": 53.1,
+   "usd": 166.4,
+   "verdict": "neutral"
+  },
+  "hyperliquid_updown|YES|0.40-0.45": {
+   "n": 17,
+   "ev": 15.224,
+   "adj": 8.582,
+   "t": 1.24,
+   "wr": 58.8,
+   "usd": 83.94,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.40-0.45": {
+   "n": 30,
+   "ev": 5.49,
+   "adj": 4.469,
+   "t": 0.59,
+   "wr": 50,
+   "usd": 23.87,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.50-0.55": {
+   "n": 3,
+   "ev": 8.667,
+   "adj": 3.684,
+   "t": 0.26,
+   "wr": 66.7,
+   "usd": 0.26,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.45-0.50": {
+   "n": 11,
+   "ev": 17.636,
+   "adj": 8.153,
+   "t": 1.25,
+   "wr": 72.7,
+   "usd": 2.41,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.35-0.40": {
+   "n": 4,
+   "ev": 56.25,
+   "adj": 11.822,
+   "t": 75,
+   "wr": 100,
+   "usd": 2.25,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.30-0.35": {
+   "n": 10,
+   "ev": 46.175,
+   "adj": 17.349,
+   "t": 3.43,
+   "wr": 80,
+   "usd": 410.2,
+   "verdict": "learning"
+  },
+  "all_no_markets|NO|0.40-0.45": {
+   "n": 38,
+   "ev": -7.737,
+   "adj": -4.056,
+   "t": -0.97,
+   "wr": 36.8,
+   "usd": -2.94,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.40-0.45": {
+   "n": 11,
+   "ev": -34.074,
+   "adj": -10.196,
+   "t": -3.7,
+   "wr": 9.1,
+   "usd": -104.68,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.45-0.50": {
+   "n": 6,
+   "ev": 29.167,
+   "adj": 8.99,
+   "t": 1.8,
+   "wr": 83.3,
+   "usd": 1.23,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.45-0.50": {
+   "n": 22,
+   "ev": 5.305,
+   "adj": 4.177,
+   "t": 0.48,
+   "wr": 54.5,
+   "usd": -73.35,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.35-0.40": {
+   "n": 27,
+   "ev": 5.779,
+   "adj": 4.57,
+   "t": 0.59,
+   "wr": 44.4,
+   "usd": 181.17,
+   "verdict": "learning"
+  },
+  "all_no_markets|NO|0.35-0.40": {
+   "n": 10,
+   "ev": 10,
+   "adj": 5.291,
+   "t": 0.6,
+   "wr": 50,
+   "usd": 1,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.30-0.35": {
+   "n": 9,
+   "ev": 32.927,
+   "adj": 12.244,
+   "t": 2.01,
+   "wr": 66.7,
+   "usd": 88.9,
+   "verdict": "learning"
+  },
+  "all_no_markets|YES|0.45-0.50": {
+   "n": 5,
+   "ev": -9.4,
+   "adj": 0.469,
+   "t": -0.38,
+   "wr": 40,
+   "usd": -0.47,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.40-0.45": {
+   "n": 4,
+   "ev": 50.25,
+   "adj": 10.822,
+   "t": 38.21,
+   "wr": 100,
+   "usd": 2.01,
+   "verdict": "learning"
+  },
+  "all_no_markets|YES|0.50-0.55": {
+   "n": 1,
+   "ev": -52,
+   "adj": 0.32,
+   "t": 0,
+   "wr": 0,
+   "usd": -0.52,
+   "verdict": "learning"
+  },
+  "all_no_markets|NO|0.45-0.50": {
+   "n": 56,
+   "ev": -4.5,
+   "adj": -2.543,
+   "t": -0.67,
+   "wr": 44.6,
+   "usd": -2.52,
+   "verdict": "neutral"
+  },
+  "all_no_markets|NO|0.50-0.55": {
+   "n": 23,
+   "ev": -17.217,
+   "adj": -7.844,
+   "t": -1.7,
+   "wr": 34.8,
+   "usd": -3.96,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.35-0.40": {
+   "n": 3,
+   "ev": 24.333,
+   "adj": 5.727,
+   "t": 0.74,
+   "wr": 66.7,
+   "usd": 0.73,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.30-0.35": {
+   "n": 3,
+   "ev": 32.638,
+   "adj": 6.811,
+   "t": 0.97,
+   "wr": 66.7,
+   "usd": 26.59,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.45-0.50": {
+   "n": 5,
+   "ev": 29.85,
+   "adj": 8.319,
+   "t": 1.5,
+   "wr": 80,
+   "usd": -23.88,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.35-0.40": {
+   "n": 18,
+   "ev": 26.911,
+   "adj": 14.293,
+   "t": 2.36,
+   "wr": 66.7,
+   "usd": 95.75,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.30-0.35": {
+   "n": 9,
+   "ev": -1.397,
+   "adj": 1.591,
+   "t": -0.08,
+   "wr": 33.3,
+   "usd": 46.26,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.30-0.35": {
+   "n": 7,
+   "ev": -35.075,
+   "adj": -6.918,
+   "t": -111.8,
+   "wr": 0,
+   "usd": -28.27,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.20-0.25": {
+   "n": 1,
+   "ev": 77,
+   "adj": 6.463,
+   "t": 0,
+   "wr": 100,
+   "usd": 1.54,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.40-0.45": {
+   "n": 1,
+   "ev": 48,
+   "adj": 5.082,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.48,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.25-0.30": {
+   "n": 1,
+   "ev": 68,
+   "adj": 6.035,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.68,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.30-0.35": {
+   "n": 2,
+   "ev": -38,
+   "adj": -0.785,
+   "t": 0,
+   "wr": 0,
+   "usd": -0.76,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.30-0.35": {
+   "n": 2,
+   "ev": 15.5,
+   "adj": 4.079,
+   "t": 0.3,
+   "wr": 50,
+   "usd": 0.31,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.30-0.35": {
+   "n": 6,
+   "ev": -17.01,
+   "adj": -1.667,
+   "t": -1.02,
+   "wr": 16.7,
+   "usd": -52.45,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.40-0.45": {
+   "n": 3,
+   "ev": -43.806,
+   "adj": -3.16,
+   "t": -41.36,
+   "wr": 0,
+   "usd": -52.24,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.35-0.40": {
+   "n": 7,
+   "ev": 32.771,
+   "adj": 10.671,
+   "t": 1.78,
+   "wr": 71.4,
+   "usd": -23.33,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.30-0.35": {
+   "n": 14,
+   "ev": 1.655,
+   "adj": 2.409,
+   "t": 0.12,
+   "wr": 35.7,
+   "usd": 108.59,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.45-0.50": {
+   "n": 1,
+   "ev": -51,
+   "adj": 0.368,
+   "t": 0,
+   "wr": 0,
+   "usd": -0.51,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.35-0.40": {
+   "n": 9,
+   "ev": -16.572,
+   "adj": -3.118,
+   "t": -1.13,
+   "wr": 22.2,
+   "usd": -141.56,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.35-0.40": {
+   "n": 4,
+   "ev": 11.523,
+   "adj": 4.367,
+   "t": 0.4,
+   "wr": 50,
+   "usd": -10.05,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.40-0.45": {
+   "n": 3,
+   "ev": -11.333,
+   "adj": 1.075,
+   "t": -0.33,
+   "wr": 33.3,
+   "usd": -0.34,
+   "verdict": "learning"
+  },
+  "maker_harvester|NO|0.35-0.40": {
+   "n": 18,
+   "ev": 4.722,
+   "adj": 3.782,
+   "t": 0.39,
+   "wr": 44.4,
+   "usd": 0.85,
+   "verdict": "learning"
+  },
+  "maker_harvester|NO|0.40-0.45": {
+   "n": 84,
+   "ev": -14.821,
+   "adj": -11.406,
+   "t": -2.97,
+   "wr": 29.8,
+   "usd": -12.45,
+   "verdict": "deny"
+  },
+  "maker_harvester|NO|0.45-0.50": {
+   "n": 138,
+   "ev": -11.464,
+   "adj": -9.641,
+   "t": -2.78,
+   "wr": 37.7,
+   "usd": -15.82,
+   "verdict": "deny"
+  },
+  "maker_harvester|YES|0.45-0.50": {
+   "n": 1,
+   "ev": 49,
+   "adj": 5.13,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.49,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.35-0.40": {
+   "n": 4,
+   "ev": -13.821,
+   "adj": 0.143,
+   "t": -0.56,
+   "wr": 25,
+   "usd": 12.48,
+   "verdict": "learning"
+  },
+  "maker_harvester|NO|0.50-0.55": {
+   "n": 28,
+   "ev": -9.143,
+   "adj": -4.11,
+   "t": -0.96,
+   "wr": 42.9,
+   "usd": -2.56,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.45-0.50": {
+   "n": 5,
+   "ev": -28.499,
+   "adj": -3.351,
+   "t": -1.45,
+   "wr": 20,
+   "usd": -52.08,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.50-0.55": {
+   "n": 2,
+   "ev": -58,
+   "adj": -2.603,
+   "t": 0,
+   "wr": 0,
+   "usd": -3.48,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.25-0.30": {
+   "n": 1,
+   "ev": 65,
+   "adj": 5.892,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.65,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.35-0.40": {
+   "n": 5,
+   "ev": 21.894,
+   "adj": 6.728,
+   "t": 0.9,
+   "wr": 60,
+   "usd": 31,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.60-0.65": {
+   "n": 7,
+   "ev": -22,
+   "adj": -3.529,
+   "t": -1.1,
+   "wr": 42.9,
+   "usd": -10.5,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.65-0.70": {
+   "n": 19,
+   "ev": -18,
+   "adj": -7.263,
+   "t": -1.54,
+   "wr": 52.6,
+   "usd": -18.22,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.95-1.00": {
+   "n": 4,
+   "ev": 4,
+   "adj": 3.114,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.32,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.80-0.85": {
+   "n": 24,
+   "ev": 3.408,
+   "adj": 3.194,
+   "t": 0.5,
+   "wr": 87.5,
+   "usd": 2.25,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.70-0.75": {
+   "n": 8,
+   "ev": -23.75,
+   "adj": -4.688,
+   "t": -1.26,
+   "wr": 50,
+   "usd": -8.54,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.85-0.90": {
+   "n": 25,
+   "ev": -4.848,
+   "adj": -1.388,
+   "t": -0.65,
+   "wr": 84,
+   "usd": -6.98,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.85-0.90": {
+   "n": 42,
+   "ev": 3.99,
+   "adj": 3.65,
+   "t": 0.98,
+   "wr": 92.9,
+   "usd": 5.14,
+   "verdict": "neutral"
+  },
+  "certainty|NO|0.80-0.85": {
+   "n": 18,
+   "ev": 15.4,
+   "adj": 8.84,
+   "t": 50.13,
+   "wr": 100,
+   "usd": 8.78,
+   "verdict": "learning"
+  },
+  "lottery|NO|0.95-1.00": {
+   "n": 57,
+   "ev": -3.018,
+   "adj": -1.471,
+   "t": -0.88,
+   "wr": 93,
+   "usd": -1.72,
+   "verdict": "neutral"
+  },
+  "certainty|NO|0.90-0.95": {
+   "n": 67,
+   "ev": -5.314,
+   "adj": -3.418,
+   "t": -1.33,
+   "wr": 88.1,
+   "usd": -10.21,
+   "verdict": "neutral"
+  },
+  "sniper|NO|0.90-0.95": {
+   "n": 4,
+   "ev": -18.35,
+   "adj": -0.611,
+   "t": -0.76,
+   "wr": 75,
+   "usd": -0.23,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.80-0.85": {
+   "n": 4,
+   "ev": -10.35,
+   "adj": 0.722,
+   "t": -0.41,
+   "wr": 75,
+   "usd": 1.37,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.75-0.80": {
+   "n": 2,
+   "ev": 22,
+   "adj": 4.669,
+   "t": 22,
+   "wr": 100,
+   "usd": 1.36,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.75-0.80": {
+   "n": 30,
+   "ev": 7.673,
+   "adj": 5.779,
+   "t": 1.22,
+   "wr": 86.7,
+   "usd": 8.23,
+   "verdict": "learning"
+  },
+  "sniper|YES|0.15-0.20": {
+   "n": 1,
+   "ev": 79,
+   "adj": 6.558,
+   "t": 0,
+   "wr": 100,
+   "usd": 1.58,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.90-0.95": {
+   "n": 49,
+   "ev": -5.516,
+   "adj": -3.066,
+   "t": -1.16,
+   "wr": 87.8,
+   "usd": -11.42,
+   "verdict": "neutral"
+  },
+  "sniper|NO|0.85-0.90": {
+   "n": 4,
+   "ev": -13.5,
+   "adj": 0.197,
+   "t": -0.54,
+   "wr": 75,
+   "usd": 0.82,
+   "verdict": "learning"
+  },
+  "sniper|YES|0.75-0.80": {
+   "n": 2,
+   "ev": 21,
+   "adj": 4.579,
+   "t": 21,
+   "wr": 100,
+   "usd": 1.3,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.50-0.55": {
+   "n": 2,
+   "ev": 45,
+   "adj": 6.76,
+   "t": 45,
+   "wr": 100,
+   "usd": 1.8,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.55-0.60": {
+   "n": 1,
+   "ev": 39,
+   "adj": 4.654,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.39,
+   "verdict": "learning"
+  },
+  "sniper|YES|0.85-0.90": {
+   "n": 2,
+   "ev": 12.5,
+   "adj": 3.806,
+   "t": 25,
+   "wr": 100,
+   "usd": 0.73,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.95-1.00": {
+   "n": 1,
+   "ev": 4,
+   "adj": 2.987,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.04,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.70-0.75": {
+   "n": 1,
+   "ev": -73,
+   "adj": -0.68,
+   "t": 0,
+   "wr": 0,
+   "usd": -0.73,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.45-0.50": {
+   "n": 1,
+   "ev": 47,
+   "adj": 5.035,
+   "t": 0,
+   "wr": 100,
+   "usd": 0.94,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.75-0.80": {
+   "n": 21,
+   "ev": 2.381,
+   "adj": 2.652,
+   "t": 0.27,
+   "wr": 81,
+   "usd": 1.58,
+   "verdict": "learning"
+  },
+  "sniper|NO|0.30-0.35": {
+   "n": 1,
+   "ev": 66,
+   "adj": 5.939,
+   "t": 0,
+   "wr": 100,
+   "usd": 1.32,
+   "verdict": "learning"
+  },
+  "lottery|NO|0.70-0.75": {
+   "n": 53,
+   "ev": -4.333,
+   "adj": -2.341,
+   "t": -0.67,
+   "wr": 67.9,
+   "usd": -40.12,
+   "verdict": "neutral"
+  },
+  "lottery|NO|0.75-0.80": {
+   "n": 62,
+   "ev": -1.262,
+   "adj": -0.238,
+   "t": -0.23,
+   "wr": 75.8,
+   "usd": -2.12,
+   "verdict": "neutral"
+  },
+  "lottery|NO|0.80-0.85": {
+   "n": 13,
+   "ev": -4.365,
+   "adj": 0.06,
+   "t": -0.36,
+   "wr": 76.9,
+   "usd": -15.41,
+   "verdict": "learning"
+  },
+  "lottery|NO|0.85-0.90": {
+   "n": 1,
+   "ev": -87.1,
+   "adj": -1.351,
+   "t": 0,
+   "wr": 0,
+   "usd": -8.71,
+   "verdict": "learning"
+  },
+  "certainty|NO|0.55-0.60": {
+   "n": 14,
+   "ev": -11.529,
+   "adj": -3.02,
+   "t": -0.82,
+   "wr": 50,
+   "usd": -8.07,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.70-0.75": {
+   "n": 4,
+   "ev": -24.75,
+   "adj": -1.678,
+   "t": -0.84,
+   "wr": 50,
+   "usd": -4.95,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.60-0.65": {
+   "n": 6,
+   "ev": -32.333,
+   "adj": -5.203,
+   "t": -1.55,
+   "wr": 33.3,
+   "usd": -9.7,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.55-0.60": {
+   "n": 2,
+   "ev": -62,
+   "adj": -2.967,
+   "t": 0,
+   "wr": 0,
+   "usd": -6.2,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.35-0.40": {
+   "n": 15,
+   "ev": 20.728,
+   "adj": 10.561,
+   "t": 1.59,
+   "wr": 60,
+   "usd": 227.18,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.60-0.65": {
+   "n": 10,
+   "ev": 16.11,
+   "adj": 7.328,
+   "t": 1.22,
+   "wr": 80,
+   "usd": 50.19,
+   "verdict": "learning"
+  },
+  "lottery|NO|0.60-0.65": {
+   "n": 45,
+   "ev": 2.493,
+   "adj": 2.629,
+   "t": 0.34,
+   "wr": 64.4,
+   "usd": 6.35,
+   "verdict": "neutral"
+  },
+  "lottery|NO|0.65-0.70": {
+   "n": 45,
+   "ev": 5.858,
+   "adj": 4.959,
+   "t": 0.88,
+   "wr": 73.3,
+   "usd": 40.03,
+   "verdict": "neutral"
+  },
+  "btc_1h_updown|NO|0.60-0.65": {
+   "n": 21,
+   "ev": 12.723,
+   "adj": 7.949,
+   "t": 1.34,
+   "wr": 76.2,
+   "usd": 92.13,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.55-0.60": {
+   "n": 25,
+   "ev": 0.878,
+   "adj": 1.793,
+   "t": 0.09,
+   "wr": 60,
+   "usd": 6.78,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.60-0.65": {
+   "n": 21,
+   "ev": 7.728,
+   "adj": 5.39,
+   "t": 0.76,
+   "wr": 71.4,
+   "usd": 80.79,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.65-0.70": {
+   "n": 12,
+   "ev": -2.375,
+   "adj": 0.944,
+   "t": -0.17,
+   "wr": 66.7,
+   "usd": -12.39,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.65-0.70": {
+   "n": 17,
+   "ev": -3.02,
+   "adj": 0.199,
+   "t": -0.25,
+   "wr": 64.7,
+   "usd": 8.9,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.60-0.65": {
+   "n": 17,
+   "ev": 0.591,
+   "adj": 1.859,
+   "t": 0.05,
+   "wr": 64.7,
+   "usd": 5.17,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.60-0.65": {
+   "n": 14,
+   "ev": -5.949,
+   "adj": -0.722,
+   "t": -0.43,
+   "wr": 57.1,
+   "usd": -27.57,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.60-0.65": {
+   "n": 6,
+   "ev": -13.816,
+   "adj": -0.93,
+   "t": -0.62,
+   "wr": 50,
+   "usd": -34.35,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.50-0.55": {
+   "n": 47,
+   "ev": 14.08,
+   "adj": 10.753,
+   "t": 2.06,
+   "wr": 68.1,
+   "usd": 347.75,
+   "verdict": "neutral"
+  },
+  "xrp_updown|NO|0.65-0.70": {
+   "n": 15,
+   "ev": -0.917,
+   "adj": 1.285,
+   "t": -0.07,
+   "wr": 66.7,
+   "usd": -6.02,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.50-0.55": {
+   "n": 12,
+   "ev": 21.165,
+   "adj": 9.772,
+   "t": 1.64,
+   "wr": 75,
+   "usd": 126.85,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.50-0.55": {
+   "n": 25,
+   "ev": 1.891,
+   "adj": 2.356,
+   "t": 0.19,
+   "wr": 56,
+   "usd": 7.14,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.55-0.60": {
+   "n": 14,
+   "ev": -2.011,
+   "adj": 0.899,
+   "t": -0.15,
+   "wr": 57.1,
+   "usd": -24.39,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.50-0.55": {
+   "n": 9,
+   "ev": 12.585,
+   "adj": 5.931,
+   "t": 0.75,
+   "wr": 66.7,
+   "usd": 55.13,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.65-0.70": {
+   "n": 5,
+   "ev": 32.028,
+   "adj": 8.755,
+   "t": 48.51,
+   "wr": 100,
+   "usd": 59.31,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.60-0.65": {
+   "n": 3,
+   "ev": 35.365,
+   "adj": 7.166,
+   "t": 62.33,
+   "wr": 100,
+   "usd": 41.74,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.50-0.55": {
+   "n": 8,
+   "ev": -4.404,
+   "adj": 0.839,
+   "t": -0.23,
+   "wr": 50,
+   "usd": 22.99,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.50-0.55": {
+   "n": 3,
+   "ev": 13.248,
+   "adj": 4.281,
+   "t": 0.41,
+   "wr": 66.7,
+   "usd": 17.59,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.60-0.65": {
+   "n": 13,
+   "ev": -2.419,
+   "adj": 0.827,
+   "t": -0.17,
+   "wr": 61.5,
+   "usd": -16.98,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.60-0.65": {
+   "n": 1,
+   "ev": 37.325,
+   "adj": 4.574,
+   "t": 0,
+   "wr": 100,
+   "usd": 14.93,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.80-0.85": {
+   "n": 3,
+   "ev": 17.913,
+   "adj": 4.89,
+   "t": 32.58,
+   "wr": 100,
+   "usd": 16.31,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.75-0.80": {
+   "n": 6,
+   "ev": 21.417,
+   "adj": 7.201,
+   "t": 27.64,
+   "wr": 100,
+   "usd": 41,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.40-0.45": {
+   "n": 6,
+   "ev": -43.544,
+   "adj": -7.79,
+   "t": -71.72,
+   "wr": 0,
+   "usd": -154.43,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.75-0.80": {
+   "n": 5,
+   "ev": 0.768,
+   "adj": 2.503,
+   "t": 0.04,
+   "wr": 80,
+   "usd": -4.5,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.55-0.60": {
+   "n": 26,
+   "ev": 7.081,
+   "adj": 5.279,
+   "t": 0.75,
+   "wr": 65.4,
+   "usd": 114.6,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.70-0.75": {
+   "n": 9,
+   "ev": -16.795,
+   "adj": -3.187,
+   "t": -0.95,
+   "wr": 55.6,
+   "usd": -34.3,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.65-0.70": {
+   "n": 5,
+   "ev": 8.48,
+   "adj": 4.045,
+   "t": 0.42,
+   "wr": 80,
+   "usd": 2.12,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.70-0.75": {
+   "n": 18,
+   "ev": 14.972,
+   "adj": 8.638,
+   "t": 1.95,
+   "wr": 88.9,
+   "usd": 78.54,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.50-0.55": {
+   "n": 6,
+   "ev": 12.752,
+   "adj": 5.202,
+   "t": 0.6,
+   "wr": 66.7,
+   "usd": 50.56,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.65-0.70": {
+   "n": 11,
+   "ev": 13.963,
+   "adj": 6.849,
+   "t": 1.16,
+   "wr": 81.8,
+   "usd": 46.85,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.55-0.60": {
+   "n": 19,
+   "ev": 30.069,
+   "adj": 16.155,
+   "t": 4.14,
+   "wr": 89.5,
+   "usd": 246.37,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.20-0.25": {
+   "n": 8,
+   "ev": 0.918,
+   "adj": 2.36,
+   "t": 0.06,
+   "wr": 25,
+   "usd": -44.38,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.65-0.70": {
+   "n": 3,
+   "ev": -34.9,
+   "adj": -1.999,
+   "t": -1.08,
+   "wr": 33.3,
+   "usd": -49.73,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.50-0.55": {
+   "n": 18,
+   "ev": 18.748,
+   "adj": 10.426,
+   "t": 1.72,
+   "wr": 72.2,
+   "usd": 147.57,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.70-0.75": {
+   "n": 11,
+   "ev": 9.541,
+   "adj": 5.28,
+   "t": 0.77,
+   "wr": 81.8,
+   "usd": 29.11,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.25-0.30": {
+   "n": 2,
+   "ev": 21.086,
+   "adj": 4.586,
+   "t": 0.43,
+   "wr": 50,
+   "usd": 57.99,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.70-0.75": {
+   "n": 6,
+   "ev": 26.23,
+   "adj": 8.312,
+   "t": 43.16,
+   "wr": 100,
+   "usd": 46.25,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.70-0.75": {
+   "n": 2,
+   "ev": 26.559,
+   "adj": 5.084,
+   "t": 28.22,
+   "wr": 100,
+   "usd": 11.46,
+   "verdict": "learning"
+  },
+  "certainty|YES|0.95-1.00": {
+   "n": 1,
+   "ev": 0,
+   "adj": 2.797,
+   "t": 0,
+   "wr": 0,
+   "usd": 0,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.70-0.75": {
+   "n": 5,
+   "ev": -12.842,
+   "adj": -0.219,
+   "t": -0.52,
+   "wr": 60,
+   "usd": -25.65,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.75-0.80": {
+   "n": 5,
+   "ev": 23.264,
+   "adj": 7.002,
+   "t": 94.01,
+   "wr": 100,
+   "usd": 31.83,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.65-0.70": {
+   "n": 8,
+   "ev": 5.958,
+   "adj": 3.8,
+   "t": 0.36,
+   "wr": 75,
+   "usd": 10.37,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.60-0.65": {
+   "n": 10,
+   "ev": -13.555,
+   "adj": -2.561,
+   "t": -0.81,
+   "wr": 50,
+   "usd": -37.58,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.60-0.65": {
+   "n": 9,
+   "ev": 14.126,
+   "adj": 6.409,
+   "t": 0.97,
+   "wr": 77.8,
+   "usd": 50.58,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.55-0.60": {
+   "n": 8,
+   "ev": -46.363,
+   "adj": -11.149,
+   "t": -3.66,
+   "wr": 12.5,
+   "usd": -138.22,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.50-0.55": {
+   "n": 12,
+   "ev": -12.009,
+   "adj": -2.668,
+   "t": -0.81,
+   "wr": 41.7,
+   "usd": -90.3,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.70-0.75": {
+   "n": 3,
+   "ev": -6.432,
+   "adj": 1.714,
+   "t": -0.19,
+   "wr": 66.7,
+   "usd": -7.01,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.25-0.30": {
+   "n": 3,
+   "ev": 72.305,
+   "adj": 11.984,
+   "t": 52.65,
+   "wr": 100,
+   "usd": 160.76,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.55-0.60": {
+   "n": 9,
+   "ev": -25.61,
+   "adj": -5.923,
+   "t": -1.53,
+   "wr": 33.3,
+   "usd": -98.61,
+   "verdict": "learning"
+  },
+  "sniper|YES|0.80-0.85": {
+   "n": 3,
+   "ev": -18,
+   "adj": 0.206,
+   "t": -0.54,
+   "wr": 66.7,
+   "usd": -2.7,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.70-0.75": {
+   "n": 10,
+   "ev": -3.223,
+   "adj": 0.883,
+   "t": -0.22,
+   "wr": 70,
+   "usd": -13.35,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.35-0.40": {
+   "n": 6,
+   "ev": 44.523,
+   "adj": 12.533,
+   "t": 2.61,
+   "wr": 83.3,
+   "usd": 181.53,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.20-0.25": {
+   "n": 1,
+   "ev": 78.88,
+   "adj": 6.553,
+   "t": 0,
+   "wr": 100,
+   "usd": 78.88,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.85-0.90": {
+   "n": 1,
+   "ev": -87.821,
+   "adj": -1.385,
+   "t": 0,
+   "wr": 0,
+   "usd": -24.59,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.75-0.80": {
+   "n": 2,
+   "ev": -28.734,
+   "adj": 0.057,
+   "t": -0.57,
+   "wr": 50,
+   "usd": -18.39,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.15-0.20": {
+   "n": 7,
+   "ev": 10.131,
+   "adj": 4.802,
+   "t": 0.55,
+   "wr": 28.6,
+   "usd": 70.92,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.75-0.80": {
+   "n": 7,
+   "ev": 7.179,
+   "adj": 4.036,
+   "t": 0.49,
+   "wr": 85.7,
+   "usd": 16.96,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.50-0.55": {
+   "n": 18,
+   "ev": 12.806,
+   "adj": 7.612,
+   "t": 1.11,
+   "wr": 66.7,
+   "usd": 113.04,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.55-0.60": {
+   "n": 2,
+   "ev": -9.221,
+   "adj": 1.831,
+   "t": -0.18,
+   "wr": 50,
+   "usd": -7.93,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.80-0.85": {
+   "n": 7,
+   "ev": 3.076,
+   "adj": 2.973,
+   "t": 0.22,
+   "wr": 85.7,
+   "usd": 6.46,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.55-0.60": {
+   "n": 13,
+   "ev": 2.126,
+   "adj": 2.617,
+   "t": 0.15,
+   "wr": 61.5,
+   "usd": 12.1,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.75-0.80": {
+   "n": 7,
+   "ev": -6.41,
+   "adj": 0.513,
+   "t": -0.35,
+   "wr": 71.4,
+   "usd": -14.32,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.65-0.70": {
+   "n": 4,
+   "ev": 30.96,
+   "adj": 7.607,
+   "t": 36.71,
+   "wr": 100,
+   "usd": 45.25,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.70-0.75": {
+   "n": 4,
+   "ev": 3.261,
+   "adj": 2.99,
+   "t": 0.13,
+   "wr": 75,
+   "usd": -4.51,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.55-0.60": {
+   "n": 18,
+   "ev": 7.718,
+   "adj": 5.201,
+   "t": 0.68,
+   "wr": 66.7,
+   "usd": 43.29,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|NO|0.35-0.40": {
+   "n": 1,
+   "ev": 59.328,
+   "adj": 5.622,
+   "t": 0,
+   "wr": 100,
+   "usd": 37.97,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.20-0.25": {
+   "n": 4,
+   "ev": 26.792,
+   "adj": 6.912,
+   "t": 0.92,
+   "wr": 50,
+   "usd": 107.17,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.65-0.70": {
+   "n": 12,
+   "ev": 14.775,
+   "adj": 7.376,
+   "t": 1.31,
+   "wr": 83.3,
+   "usd": 65.12,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.15-0.20": {
+   "n": 8,
+   "ev": 31.746,
+   "adj": 11.168,
+   "t": 1.68,
+   "wr": 50,
+   "usd": 253.97,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.85-0.90": {
+   "n": 2,
+   "ev": -36.379,
+   "adj": -0.638,
+   "t": -0.72,
+   "wr": 50,
+   "usd": -21.1,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.20-0.25": {
+   "n": 3,
+   "ev": 43.81,
+   "adj": 8.268,
+   "t": 1.35,
+   "wr": 66.7,
+   "usd": 131.43,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.25-0.30": {
+   "n": 3,
+   "ev": 70.587,
+   "adj": 11.76,
+   "t": 118.62,
+   "wr": 100,
+   "usd": 188.53,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.20-0.25": {
+   "n": 7,
+   "ev": -23.946,
+   "adj": -4.033,
+   "t": -48.77,
+   "wr": 0,
+   "usd": -167.62,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.50-0.55": {
+   "n": 8,
+   "ev": -3.75,
+   "adj": 1.026,
+   "t": -0.2,
+   "wr": 50,
+   "usd": -14.22,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.20-0.25": {
+   "n": 2,
+   "ev": 27.32,
+   "adj": 5.153,
+   "t": 0.56,
+   "wr": 50,
+   "usd": 54.64,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.35-0.40": {
+   "n": 2,
+   "ev": 11.358,
+   "adj": 3.702,
+   "t": 0.22,
+   "wr": 50,
+   "usd": 17.26,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.10-0.15": {
+   "n": 2,
+   "ev": 35.675,
+   "adj": 5.913,
+   "t": 0.72,
+   "wr": 50,
+   "usd": 71.35,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.30-0.35": {
+   "n": 6,
+   "ev": -17.374,
+   "adj": -1.751,
+   "t": -1.04,
+   "wr": 16.7,
+   "usd": -78.29,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.60-0.65": {
+   "n": 6,
+   "ev": -13.983,
+   "adj": -0.968,
+   "t": -0.62,
+   "wr": 50,
+   "usd": -32.59,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.25-0.30": {
+   "n": 9,
+   "ev": 38.284,
+   "adj": 13.906,
+   "t": 2.27,
+   "wr": 66.7,
+   "usd": 325.29,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.15-0.20": {
+   "n": 12,
+   "ev": -0.108,
+   "adj": 1.795,
+   "t": -0.01,
+   "wr": 16.7,
+   "usd": -1.29,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.15-0.20": {
+   "n": 3,
+   "ev": 48.673,
+   "adj": 8.902,
+   "t": 1.46,
+   "wr": 66.7,
+   "usd": 146.02,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.25-0.30": {
+   "n": 1,
+   "ev": -28.38,
+   "adj": 1.445,
+   "t": 0,
+   "wr": 0,
+   "usd": -26.11,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.15-0.20": {
+   "n": 1,
+   "ev": 82.01,
+   "adj": 6.702,
+   "t": 0,
+   "wr": 100,
+   "usd": 82.01,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.15-0.20": {
+   "n": 1,
+   "ev": -16.95,
+   "adj": 1.989,
+   "t": 0,
+   "wr": 0,
+   "usd": -16.95,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.55-0.60": {
+   "n": 6,
+   "ev": 7.611,
+   "adj": 4.015,
+   "t": 0.37,
+   "wr": 66.7,
+   "usd": 18.14,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.35-0.40": {
+   "n": 5,
+   "ev": -17.216,
+   "adj": -1.094,
+   "t": -0.85,
+   "wr": 20,
+   "usd": -58.86,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|NO|0.80-0.85": {
+   "n": 1,
+   "ev": 16,
+   "adj": 3.558,
+   "t": 0,
+   "wr": 100,
+   "usd": 4.8,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.65-0.70": {
+   "n": 3,
+   "ev": -2.541,
+   "adj": 2.222,
+   "t": -0.08,
+   "wr": 66.7,
+   "usd": -2.43,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.25-0.30": {
+   "n": 2,
+   "ev": -30.442,
+   "adj": -0.098,
+   "t": 0,
+   "wr": 0,
+   "usd": -52.36,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.15-0.20": {
+   "n": 2,
+   "ev": 82.005,
+   "adj": 10.124,
+   "t": 78.47,
+   "wr": 100,
+   "usd": 164.01,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.15-0.20": {
+   "n": 6,
+   "ev": 16.038,
+   "adj": 5.96,
+   "t": 0.76,
+   "wr": 33.3,
+   "usd": 96.23,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.85-0.90": {
+   "n": 2,
+   "ev": 13.138,
+   "adj": 3.864,
+   "t": 0,
+   "wr": 100,
+   "usd": 7.62,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|YES|0.45-0.50": {
+   "n": 1,
+   "ev": 50.25,
+   "adj": 5.189,
+   "t": 0,
+   "wr": 100,
+   "usd": 26.13,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.40-0.45": {
+   "n": 3,
+   "ev": 23.629,
+   "adj": 5.635,
+   "t": 0.71,
+   "wr": 66.7,
+   "usd": 41.97,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.30-0.35": {
+   "n": 4,
+   "ev": 16.987,
+   "adj": 5.278,
+   "t": 0.59,
+   "wr": 50,
+   "usd": 53.7,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.25-0.30": {
+   "n": 1,
+   "ev": -28.38,
+   "adj": 1.445,
+   "t": 0,
+   "wr": 0,
+   "usd": -26.11,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.70-0.75": {
+   "n": 1,
+   "ev": 24.636,
+   "adj": 3.97,
+   "t": 0,
+   "wr": 100,
+   "usd": 8.13,
+   "verdict": "learning"
+  },
+  "btc_updown|NO|0.25-0.30": {
+   "n": 4,
+   "ev": 23.163,
+   "adj": 6.307,
+   "t": 0.8,
+   "wr": 50,
+   "usd": 90.84,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.30-0.35": {
+   "n": 5,
+   "ev": 27.29,
+   "adj": 7.807,
+   "t": 1.1,
+   "wr": 60,
+   "usd": 113.67,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.25-0.30": {
+   "n": 2,
+   "ev": 21.102,
+   "adj": 4.588,
+   "t": 0.44,
+   "wr": 50,
+   "usd": 33.56,
+   "verdict": "learning"
+  },
+  "xrp_updown|NO|0.20-0.25": {
+   "n": 4,
+   "ev": 2.315,
+   "adj": 2.833,
+   "t": 0.09,
+   "wr": 25,
+   "usd": 9.26,
+   "verdict": "learning"
+  },
+  "hyperliquid_1h_updown|YES|0.10-0.15": {
+   "n": 2,
+   "ev": -12.215,
+   "adj": 1.559,
+   "t": -23.27,
+   "wr": 0,
+   "usd": -24.43,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.25-0.30": {
+   "n": 6,
+   "ev": -12.059,
+   "adj": -0.524,
+   "t": -0.71,
+   "wr": 16.7,
+   "usd": -61.1,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.25-0.30": {
+   "n": 2,
+   "ev": 71.102,
+   "adj": 9.133,
+   "t": 46.06,
+   "wr": 100,
+   "usd": 129.56,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.10-0.15": {
+   "n": 2,
+   "ev": -12.74,
+   "adj": 1.511,
+   "t": 0,
+   "wr": 0,
+   "usd": -25.48,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.65-0.70": {
+   "n": 3,
+   "ev": -68.554,
+   "adj": -6.388,
+   "t": -70.37,
+   "wr": 0,
+   "usd": -75.37,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.65-0.70": {
+   "n": 3,
+   "ev": 29.824,
+   "adj": 6.443,
+   "t": 92.03,
+   "wr": 100,
+   "usd": 32.21,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|YES|0.60-0.65": {
+   "n": 1,
+   "ev": -63.65,
+   "adj": -0.234,
+   "t": 0,
+   "wr": 0,
+   "usd": -25.46,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.75-0.80": {
+   "n": 1,
+   "ev": 23.667,
+   "adj": 3.924,
+   "t": 0,
+   "wr": 100,
+   "usd": 7.81,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.20-0.25": {
+   "n": 1,
+   "ev": -23.21,
+   "adj": 1.691,
+   "t": 0,
+   "wr": 0,
+   "usd": -23.21,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|YES|0.20-0.25": {
+   "n": 1,
+   "ev": 74.72,
+   "adj": 6.355,
+   "t": 0,
+   "wr": 100,
+   "usd": 74.72,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|NO|0.75-0.80": {
+   "n": 1,
+   "ev": 22.719,
+   "adj": 3.878,
+   "t": 0,
+   "wr": 100,
+   "usd": 7.27,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|YES|0.15-0.20": {
+   "n": 1,
+   "ev": -17.99,
+   "adj": 1.94,
+   "t": 0,
+   "wr": 0,
+   "usd": -17.99,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|NO|0.70-0.75": {
+   "n": 1,
+   "ev": 27.543,
+   "adj": 4.108,
+   "t": 0,
+   "wr": 100,
+   "usd": 9.64,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.60-0.65": {
+   "n": 1,
+   "ev": 37.325,
+   "adj": 4.574,
+   "t": 0,
+   "wr": 100,
+   "usd": 14.93,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.80-0.85": {
+   "n": 2,
+   "ev": 16.483,
+   "adj": 4.168,
+   "t": 34.1,
+   "wr": 100,
+   "usd": 9.89,
+   "verdict": "learning"
+  },
+  "btc_updown|YES|0.75-0.80": {
+   "n": 1,
+   "ev": 20.781,
+   "adj": 3.786,
+   "t": 0,
+   "wr": 100,
+   "usd": 6.65,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.20-0.25": {
+   "n": 2,
+   "ev": -21.645,
+   "adj": 0.702,
+   "t": -41.23,
+   "wr": 0,
+   "usd": -43.29,
+   "verdict": "learning"
+  },
+  "hyperliquid_updown|YES|0.15-0.20": {
+   "n": 1,
+   "ev": 79.92,
+   "adj": 6.602,
+   "t": 0,
+   "wr": 100,
+   "usd": 79.92,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|NO|0.20-0.25": {
+   "n": 1,
+   "ev": -22.17,
+   "adj": 1.741,
+   "t": 0,
+   "wr": 0,
+   "usd": -22.17,
+   "verdict": "learning"
+  },
+  "btc_1h_updown|YES|0.25-0.30": {
+   "n": 1,
+   "ev": 72.646,
+   "adj": 6.256,
+   "t": 0,
+   "wr": 100,
+   "usd": 69.74,
+   "verdict": "learning"
+  },
+  "eth_1h_updown|YES|0.50-0.55": {
+   "n": 1,
+   "ev": -55.739,
+   "adj": 0.142,
+   "t": 0,
+   "wr": 0,
+   "usd": -25.64,
+   "verdict": "learning"
+  },
+  "xrp_1h_updown|YES|0.55-0.60": {
+   "n": 1,
+   "ev": 40.279,
+   "adj": 4.715,
+   "t": 0,
+   "wr": 100,
+   "usd": 17.32,
+   "verdict": "learning"
+  },
+  "xrp_updown|YES|0.50-0.55": {
+   "n": 1,
+   "ev": 48.24,
+   "adj": 5.094,
+   "t": 0,
+   "wr": 100,
+   "usd": 24.12,
+   "verdict": "learning"
+  },
+  "eth_updown|NO|0.20-0.25": {
+   "n": 1,
+   "ev": -24.24,
+   "adj": 1.642,
+   "t": 0,
+   "wr": 0,
+   "usd": -24.24,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.10-0.15": {
+   "n": 2,
+   "ev": -13.27,
+   "adj": 1.463,
+   "t": -25.04,
+   "wr": 0,
+   "usd": -26.54,
+   "verdict": "learning"
+  },
+  "eth_updown|YES|0.25-0.30": {
+   "n": 1,
+   "ev": -27.354,
+   "adj": 1.494,
+   "t": 0,
+   "wr": 0,
+   "usd": -26.26,
+   "verdict": "learning"
+  }
+ }
+}
