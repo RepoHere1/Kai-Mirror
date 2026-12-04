@@ -1038,3 +1038,46 @@ ent=199, btc_updown ent=179, hyperliquid ent=181, certainty ent=278 - none halte
 
 **The rule to carry forward:** a losing lane gets a smaller window and a bigger sample, never a
 switch. The only things ever removed stay lottery / arb / whale-flow, and only on a measured record.
+
+---
+
+## 2026-12-04 - THE MAKER LANE, CURED (operator: "change its entry logic, now")
+
+`maker_harvester` was the one lane with no honest DNA to prescribe: every 10c window of its 269
+settled trades lost (best -14.99 c/ct, -10.96 overall). So the cure was its MEANING, not its
+prices. Forensics first (`harvester_forensics.js`), and they were unambiguous:
+
+| cut | n | EV | reading |
+|---|---|---|---|
+| price 0.30-0.40 | 18 | +4.72 | the only band that pays |
+| price 0.40-0.50 | 223 | -12.46 | 83% of its volume |
+| claimed edge 0.05-0.10 | 81 | -8.99 | |
+| claimed edge 0.10-0.20 | 188 | -11.81 | most wrong where most confident |
+| sigma quartile 2 (4.8e-5-7.1e-5) | 67 | +2.48 | a vol window; every other quartile lost |
+
+**Entry logic v2:** bid only inside price 0.30-0.42 and sigma 3e-5-8e-5, and refuse any claimed
+edge above 0.12. A maker fill is adversely selected - price reaches your bid because the market is
+moving against the contract - so a large quote-time "edge" is the signal that informed flow is
+about to hit it. That is the same inversion the certainty lane showed. Every refusal is still
+shadowed, so the ledger keeps learning from what it declines.
+
+**Two deeper faults, found on the way:**
+
+1. `HARVEST.run()` had NO CALLER ANYWHERE in the book. The lane was dormant - its 711 intents were
+   archaeology, and a sick record could never heal because it never traded. It is now fed from the
+   lane candidate path before the lane-level heat/cooldown/concurrency gates, so it harvests the
+   breadth the nine lanes refuse. `stats.calls` / `rows_seen` make dormancy visible forever.
+2. The book could not reach its own feed: `markDryPositions` spent a 50-token quote on every held
+   ticker every cycle (~1,550 tokens against a budget the 429 headers prove is ~17.6 read tokens/s
+   - `x-ratelimit-reset=2.84` for a 50-token read, not the 200/s assumed from `/account/limits`).
+   Every lane reported `paced out ... needs 50 tokens`, so `activeQuote()` failed and nothing
+   downstream ran. Marks now cover the 8 nearest-to-close tickers (`runtime.mark_batch`), and a 429
+   no longer pays for two more useless retries on the unsigned and demo hosts.
+
+**After:** 0 breaker trips, ~12 t/s of a ~17.6/s budget, entries climbing (1612 -> 1615 inside a
+minute), maker feed live (`calls=9 rows_seen=9 skipped_price=9`). `harvester.test.js` pins eight
+behaviours of the new law, including shadow-on-refusal and that widening the knobs restores v1.
+
+**The lesson worth keeping:** a lane can lose for three different reasons - bad prices, bad
+meaning, or no wiring - and they look identical on a dashboard. Before changing a threshold, check
+that the lane is actually being called.
