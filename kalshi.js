@@ -289,7 +289,16 @@ function note429(scope, label, r, parsed) {
 // critical, so the cheap, safe trade is headroom over speed.
 // ---------------------------------------------------------------------------
 const PACER = {
-  TPS: Math.max(10, Number(process.env.KAI_KALSHI_TPS) || 200),       // read tokens/s
+  // PER-ACCOUNT TOKEN BUDGET (2026-12-03, operator: "quiet the live key"). Kalshi meters
+  // requests by TOKENS and a filtered GET /markets costs 50 of a 600 bucket (the header on
+  // this file), so the pacer's TPS is really a token refill rate. At the default 200 tps the
+  // paper book refilled 50 tokens/s - one /markets call per second, forever - and the LIVE
+  // book's single sparse /portfolio/balance read kept arriving to an EMPTY bucket and getting
+  // 429. LIVE measured next_attempt_in_ms ~272000 (once per 4.5 min) and still failed: the
+  // limit is per ACCOUNT, not per key, which is why a second key did not fix it.
+  // A paper book needs market data, not 50 tokens/s of it. 60 tps x 0.25 safety = 15 tokens/s
+  // leaves headroom for the signed reads that actually place live orders.
+  TPS: Math.max(10, Number(process.env.KAI_KALSHI_TPS) || 60),       // read tokens/s
   BUCKET: Math.max(50, Number(process.env.KAI_KALSHI_BUCKET) || 600),  // read bucket tokens
   SAFETY: Math.min(1, Math.max(0.1, Number(process.env.KAI_KALSHI_SAFETY) || 0.25)),
   buckets: {},   // scope -> { tokens, at }
