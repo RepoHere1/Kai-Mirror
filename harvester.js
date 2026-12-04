@@ -62,10 +62,61 @@ function create(deps) {
   function run(rows) {
     const h = st();
     if (!h.enabled || !FILLSIM || !CALIB) return;
+    // INSTRUMENTATION (2026-12-04): the lane sat dormant for weeks and nothing on the
+    // dashboard could tell "no candidates" from "no caller". These two counters make the
+    // difference visible forever: calls = passes that reached the lane, rows_seen = candidate
+    // rows offered. If calls stays 0 the feed is broken; if rows_seen climbs while intents
+    // does not, the ENTRY LAW is (correctly) refusing.
+    h.stats.calls = (h.stats.calls || 0) + 1;
+    h.stats.rows_seen = (h.stats.rows_seen || 0) + (rows ? rows.length : 0);
+    const rt = ((getState() && getState().runtime) || {});
+    // ---------------------------------------------------------------------------------------
+    // ENTRY LOGIC v2 (2026-12-04, operator: "change its entry logic, now"). The old rule posted a
+    // maker bid ANYWHERE the empirical posterior claimed a 6c edge. Its own 269 settled trades say
+    // that rule was the disease:
+    //     price 0.30-0.40  n= 18   +4.72 c/ct   <- the ONLY paying band
+    //     price 0.40-0.50  n=223  -12.46 c/ct   <- 83% of its volume
+    //     claimed edge 0.05-0.10 n=81  -8.99c ;  edge 0.10-0.20 n=188  -11.81c
+    //         -> the posterior is MOST wrong where it is MOST confident (same inversion as the
+    //            certainty lane). A maker fill is adversely selected: price only reaches your bid
+    //            when the market is moving against the contract, so a big "edge" measured at
+    //            quote time is precisely the signal that informed flow is about to hit you.
+    //     sigma quartile 2 (4.8e-5 .. 7.1e-5) n=67 +2.48 c/ct, every other quartile negative
+    //         -> there is a volatility window where the touch is honest and outside it the bid is
+    //            either too stale (quiet) or too toxic (fast).
+    // So: bid ONLY inside the proven price window and the proven vol window, and REFUSE the
+    // over-confident claims. All three are runtime knobs; setting them wide restores v1 exactly.
+    // ---------------------------------------------------------------------------------------
+    const pMin = Number(rt.maker_price_min != null ? rt.maker_price_min : 0.30);
+    const pMax = Number(rt.maker_price_max != null ? rt.maker_price_max : 0.42);
+    const sMin = Number(rt.maker_sigma_min != null ? rt.maker_sigma_min : 3.0e-5);
+    const sMax = Number(rt.maker_sigma_max != null ? rt.maker_sigma_max : 8.0e-5);
+    const eMax = Number(rt.maker_max_edge != null ? rt.maker_max_edge : 0.12);
     for (const r of rows || []) {
       try {
         if (r.limit_entry == null) continue;
         if (r.spread != null && r.spread > HARVEST_MAX_SPREAD) continue;
+        // PRICE WINDOW: outside 0.30-0.42 the lane has no evidence of paying.
+        if (!(r.limit_entry >= pMin && r.limit_entry <= pMax)) {
+          h.stats.skipped_price = (h.stats.skipped_price || 0) + 1;
+          continue;
+        }
+        // VOL WINDOW: stale touches on one side, toxic flow on the other.
+        const sg = Number(r.sigma);
+        if (Number.isFinite(sg) && (sg < sMin || sg > sMax)) {
+          h.stats.skipped_sigma = (h.stats.skipped_sigma || 0) + 1;
+          continue;
+        }
+        // OVERCONFIDENCE CAP: a huge claimed edge on a maker bid is adverse selection in disguise.
+        const claimedEdge = Number(r.fair) - Number(r.limit_entry);
+        if (Number.isFinite(claimedEdge) && claimedEdge > eMax) {
+          h.stats.skipped_edge = (h.stats.skipped_edge || 0) + 1;
+          try {
+            CALIB.shadowOpen({ ticker: r.market_id, side: r.side, strategy: 'maker_harvester',
+              claimed: r.fair, price: r.limit_entry, gate: { ok: false, reason: 'overconfident ' + claimedEdge.toFixed(3) } });
+          } catch (e) { }
+          continue;
+        }
         const g = CALIB.gate({
           ticker: r.market_id, side: r.side, strategy: 'maker_harvester',
           claimed: r.fair, price: r.limit_entry, minEdge: HARVEST_MIN_EDGE,

@@ -2500,7 +2500,29 @@ function closeDryPosition(pos, exitPrice, reason, result) {
 
 
 async function markDryPositions() {
-  const tickers = Array.from(new Set(state.dry.positions.map(p => p.market_id)));
+  const allTickers = Array.from(new Set(state.dry.positions.map(p => p.market_id)));
+  if (!allTickers.length) return;
+  // MARK BUDGET (2026-12-04). A /markets/{ticker} read is charged 50 tokens and the DRY
+  // account refills ~15 tokens/s, so ONE full mark sweep of a 31-position book spends
+  // 1,550 tokens - about 100 seconds of the entire read budget, every cycle. Measured
+  // consequence, straight from the lane verdicts: 'paced out: key@... needs 50 tokens,
+  // has 23.4 after waiting 45s' on EVERY lane, so activeQuote() failed, no lane reached
+  // its entry gates, and the harvester's candidate feed never executed at all. The book
+  // was marking its inventory so hard it could not trade or learn.
+  // A mark only matters when a market can RESOLVE, so each pass now marks the
+  // `runtime.mark_batch` (default 8) tickers NEAREST TO CLOSE and leaves the rest for
+  // later passes. Marks on a 1h contract read minutes ago are worth nothing; a settled
+  // 15m contract is worth cash. Setting mark_batch high restores the old full sweep.
+  const batch = Math.max(1, Number((state.runtime || {}).mark_batch) || 8);
+  const closeAt = {};
+  for (const p of state.dry.positions) {
+    const t = new Date(p.close_time || 0).getTime();
+    if (!Number.isFinite(t)) continue;
+    closeAt[p.market_id] = closeAt[p.market_id] == null ? t : Math.min(closeAt[p.market_id], t);
+  }
+  const tickers = allTickers.slice()
+    .sort((a, b) => (closeAt[a] == null ? Infinity : closeAt[a]) - (closeAt[b] == null ? Infinity : closeAt[b]))
+    .slice(0, batch);
   for (const ticker of tickers) {
     const q = await quoteForTicker(ticker);
     const held = state.dry.positions.filter(p => p.market_id === ticker);
@@ -2651,6 +2673,27 @@ async function engineTick() {
     // proven does not pay (>= min_n rows and non-positive expectancy).
     const sb = shadowBandGate(side, price);
     if (!sb.ok) { ls.skips++; ls.last_skip = sb.reason; continue; }
+
+    // THE HARVESTER'S CANDIDATE FEED (2026-12-04, hospital). The maker lane was not
+    // merely losing - it was DORMANT: HARVEST.run() had no caller anywhere in the book,
+    // so its 711 intents were archaeology and a sick record could never heal. Every lane
+    // candidate that clears the cheap structural gates is offered to the maker lane HERE,
+    // before the lane-level heat / cooldown / concurrency gates, so the harvester harvests
+    // the BREADTH the lanes refuse rather than mirroring the nine lanes one-for-one.
+    // What it bids on is then decided by its own entry law in harvester.js v2 (price
+    // 0.30-0.42, sigma 3e-5..8e-5, claimed-edge cap 0.12, CALIB 6c at n>=50), which was
+    // mined from its own 269 settled trades.
+    if (result.fair != null && Number.isFinite(Number(result.fair))) {
+      try {
+        HARVEST.run([{
+          market_id: q.ticker, side, limit_entry: price,
+          qty: Number(state.runtime.harvester_qty) > 0 ? Number(state.runtime.harvester_qty) : 1,
+          fair: Number(result.fair), edge: result.edge, confidence: result.confidence,
+          expiration: q.close_time, sigma: perSec, strike: q.strike, spot_product: lane.spot,
+          spread: (q.yes_ask != null && q.yes_bid != null) ? (q.yes_ask - q.yes_bid) : null,
+        }]);
+      } catch (e) { }
+    }
 
     // TREND GATE (2026-11-11 hyperliquid_1h rewire, operator order): the proven
     // scanner 2026-11-04 law ("winners entered while the move AWAY from the
