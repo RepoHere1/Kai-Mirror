@@ -13,7 +13,7 @@
       "_comment": "HIGH WIN RATE LANE (relaxed for lab testing). C0 2026-11-16: min_z 3->2.5 and max_concurrent 10->12 - settled 95.45% wr (21/22, calib gap 1.5c) deserves more sample rate; feed-age gate 2000ms kept.",
       "enabled": true,
       "min_prob": 0.55,
-      "max_price": 0.99,
+      "max_price": 0.85,
       "min_margin": 0.002,
       "min_tau_sec": 10,
       "max_tau_sec": 180,
