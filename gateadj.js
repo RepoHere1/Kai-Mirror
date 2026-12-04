@@ -65,12 +65,15 @@ const EXCLUDE_DEFAULT = ['lottery', 'arb', 'whales', 'maker_harvester', 'all_no_
 // STATS (pure - unit tested in gateadj.test.js; no I/O anywhere below)
 // ---------------------------------------------------------------------------
 function cpt(t) {
-  // NULL IS NOT ZERO (2026-12-02): Number(null) === 0, so an unsettled or fee-less row
-  // used to be counted as a break-even trade and quietly diluted every average. Rows
-  // without a real pnl or a real quantity are excluded, not neutralised.
-  if (t == null || t.pnl == null || t.quantity == null) return null;
+  // NET OF FEES (2026-12-03): the ledger now carries pnl_net for every row - new rows are
+  // booked net by the FEE LAW, historical rows were backfilled with fee_est. Gross pnl is
+  // still kept as the record of what the book believed at the time, but every statistic
+  // here is quoted net, because a gross expectancy is not a number anyone can trade.
+  if (t == null) return null;
+  const pnl = (t.pnl_net != null) ? t.pnl_net : t.pnl;
+  if (pnl == null || t.quantity == null) return null;
   const q = Number(t.quantity);
-  const p = Number(t.pnl);
+  const p = Number(pnl);
   if (!Number.isFinite(q) || q <= 0 || !Number.isFinite(p)) return null;
   return p / q;
 }

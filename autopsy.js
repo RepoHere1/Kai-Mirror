@@ -65,6 +65,11 @@ function grossCt(t) {
 function feeCt(t) {
   const q = Number(t.quantity);
   if (!(q > 0)) return { fee: 0, missing: true };
+  // BACKFILLED FEES COUNT (2026-12-03): historical rows carry fee_est, new rows carry a real
+  // fee_paid. Both are fees that were actually (or would actually have been) paid, so the
+  // autopsy no longer has to flag every old row as "fee missing" and treat its net as an
+  // upper bound.
+  if (t.fee_est != null && Number(t.fee_est) > 0) return { fee: Number(t.fee_est) / q, missing: false };
   const gross = Number(t.proceeds) - Number(t.cost_basis);
   const net = Number(t.pnl);
   if (!Number.isFinite(gross) || !Number.isFinite(net)) return { fee: 0, missing: true };

@@ -129,3 +129,46 @@ gate it; find the cell that pays, keep it. Never switch the lane off.
   −2.42 c/ct over 265 settled trades with no surviving out-of-sample edge. A measurement, not a
   mood, and their rows stay in the ledger as audit.
 
+---
+
+## 7. THE FUNDING LADDER (2026-12-03) — what capital actually buys
+
+`stake = min(risk% × E, order_cap)`. On LIVE `risk% = 0.02`, so stake is 2% of equity until a
+cap binds. That gives a clean answer to "how much do I need" — not as advice, as arithmetic:
+
+| LIVE equity | stake @2% | contracts @0.25 | est. $/trade @10% ROI | trades to +100% |
+|---|---|---|---|---|
+| **$10 (now)** | $0.20 | **1** (floor) | ~$0.02 | ~5,000 |
+| $100 | $2.00 | 8 | ~$0.20 | ~500 |
+| $500 | $10.00 | 40 | ~$1.00 | ~500 |
+| $2,000 | $25 (capped) | 100 | ~$2.50 | ~800 |
+
+Three things this table makes obvious:
+
+1. **At $10 the account is arithmetic-bound, not judgement-bound.** 2% of $9.94 is $0.20, and
+   $0.20 buys one 20¢ contract. That is why the tiny-account minimum had to exist, and it is
+   why the "growth" on LIVE is measured in cents while DRY measures in thousands.
+2. **$100 is the first size where the engine behaves normally** — 8 contracts at 25¢, no
+   rounding to zero, no 1-contract minimum needed.
+3. **$2,000 is where the order cap binds** and growth goes linear by design. Beyond that,
+   raising `max_order_dollars` is a separate decision with its own evidence requirement.
+
+The honest sequencing: **N_fills first, capital second.** Capital multiplies the stake on
+trades that exist; it does not create trades. A funded account on a thin universe just loses
+its money slower, in bigger pieces.
+
+**Where N comes from (the 2026-12-03 change):** the edge-law floor dropped 0.33 → 0.15 for
+every lane, because the measured ledger said the bands it was blocking were the best in the
+book:
+
+```
+px 0.15-0.25   n= 59   +16.59 c/ct   (was blocked)
+px 0.25-0.33   n= 67   +23.79 c/ct   (was blocked)
+px 0.33-0.40   n=209    +8.71 c/ct
+px 0.40-0.49   n=894    +0.05 c/ct   (what the wall admitted: flat)
+```
+
+The 0.49 ceiling did **not** move: above 50¢ the 1,444-trade table is −$100.43 and no reading
+of the data supports touching it.
+
+
