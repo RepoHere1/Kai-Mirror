@@ -1006,3 +1006,35 @@ Run `node lane_evidence.js` (in KaiAnalyze) to re-derive; never trust these pros
 > `trail_stop` are stripped from the runtime at every boot, because a version-controlled
 > risk config (or a copy from the other book) could otherwise re-arm them - and on
 > 2026-12-02 it did. Read `EXIT_LAW.md`. Tests: `node exit_law.test.js`.
+
+---
+
+## 2026-12-04 — THE HOSPITAL (operator law: never close a lane, cure it)
+
+**Operator:** *"in dry we dont close lanes we take the lane to the hospital for code and fix it and
+turn it lose to get it profitable not dead, do that now."*
+
+REHAB had halted two lanes with "no DNA replays +EV out-of-sample". That is a diagnosis, not a
+verdict, so each halted lane was mined for a DNA that is positive in BOTH halves of its own history
+(`rehab_hospital.js`, 10c windows, min 25 trades, ranked by the WEAKER half):
+
+| lane | overall | best window | halves | verdict |
+|---|---|---|---|---|
+| **btc_1h_updown** | **+11.58 c/ct** (n=306) | 0.30-0.40 **+31.65** | 33.80 / 29.62, t=3.95 | **released** with that DNA |
+| **eth_updown** | **+1.79 c/ct** (n=256) | 0.50-0.60 +1.97 | 3.43 / 0.52 | **released** with that DNA |
+| maker_harvester | **-10.96 c/ct** (n=269) | every window negative (best -14.99) | -6.39 / -14.99 | probation, no DNA; the LEARN cell policy denies its 0.40-0.50 bands |
+| hyperliquid_1h_updown | -2.46 c/ct (n=41) | no window holds 25 trades | - | still learning |
+
+**The headline:** rehab had halted a lane that was making **+11.58 c/ct** across 306 trades, because
+its stored DNA was mined on an older tune. A halted lane is a lane you cannot learn from - and in
+this case it was a lane that was paying.
+
+Applied in `state.json` (backup `state.json.pre-hospital.bak`): status `probation`, `gen+1`, the DNA
+above, `halt_reason` cleared, `hospital_note` naming the evidence, and
+`runtime.rehab_dna_enforce = true` so a released lane stays inside the window that proved itself.
+
+**Result after restart:** all nine DRY lanes running with live entries - btc_1h ent=273, eth_updown
+ent=199, btc_updown ent=179, hyperliquid ent=181, certainty ent=278 - none halted, none disabled.
+
+**The rule to carry forward:** a losing lane gets a smaller window and a bigger sample, never a
+switch. The only things ever removed stay lottery / arb / whale-flow, and only on a measured record.
