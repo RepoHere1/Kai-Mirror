@@ -387,5 +387,27 @@
       },
       "delta_vs_baseline": 0.02970279778857418
     }
+  },
+  {
+    "id": "hours-11-15-2026-12-04",
+    "opened_at": "2026-12-05T04:21:22.357Z",
+    "registered_at": "2026-12-05T04:21:22.611Z",
+    "hypothesis": "UTC hours 11Z and 15Z are stable negative cells for the DRY book (11Z wr 41.9% vs 54c paid, -14.11 c/ct t=-3.21 n=117; 15Z wr 47.9%, -9.01 c/ct t=-2.01 n=121) and should be blocked like 21Z/23Z",
+    "expect": "up",
+    "knobs": {
+      "trading_hours.blocked_utc": "[11,15]"
+    },
+    "before": {
+      "trading_hours.blocked_utc": "[11]"
+    },
+    "note": "11Z was ALREADY blocked in config (so its -14.11 c/ct t=-3.21 is pre-block history and confirms the existing gate). 21Z and 23Z are NOT blocked in config despite the code default, and both now PAY (+4.40 t=0.89, +9.10 t=1.99) - do not re-add them. Only 15Z is newly blocked.",
+    "baseline": {
+      "n": 2502,
+      "cpt": 0.056768748894240814,
+      "wr": 60.871302957633894,
+      "t": 6.0288839777788095
+    },
+    "status": "open",
+    "evals": []
   }
 ]
