@@ -63,3 +63,10 @@ commit_msg.txt
 autopush*.ps1
 autopush.log
 savant_results.json
+
+# --- 2026-12-05: hand-edited backups and DB snapshots must never be committed ---
+config.json.pre-*
+config.json.*backup*
+server.js.pre-*
+*.db.dedupe-backup*
+trading.db.*backup*

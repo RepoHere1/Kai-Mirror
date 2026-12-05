@@ -3885,6 +3885,62 @@ if (p === '/api/alpha') {
   // THE HARVESTER, VISIBLE: resting-order stats, fill rate, settled EV.
   if (p === '/api/harvester') return json(res, HARVEST.snapshot());
   if (p === '/api/pair-maker') return json(res, PAIRQ.snapshot());
+  // OPERATOR EXPERIMENT ENTRY (2026-12-05). The paper book had no way to place a deliberate,
+  // sized trade: every entry went through a lane and its gates, so a $1,000 hand-picked bet was
+  // impossible. This books ONE position straight into the same state.dry.positions ledger the
+  // lanes use, so the FEE LAW, the settlement sweep, the EXIT LAW and the reporting all treat it
+  // exactly like any other trade. It bypasses the LANE GATES on purpose - that is the experiment -
+  // but it cannot bypass settlement or fees, and it refuses to spend more than the book holds.
+  if (p === '/api/experiment/entry' && method === 'POST') {
+    try {
+      const b = await readBody(req);
+      const ticker = String(b.market_id || '').trim();
+      if (!ticker) return json(res, { ok: false, error: 'market_id required' }, 400);
+      const q = await quoteForTicker(ticker);
+      if (!q) return json(res, { ok: false, error: 'no quote for ' + ticker }, 400);
+      if (q.result) return json(res, { ok: false, error: 'market already resolved: ' + q.result }, 400);
+      const side = String(b.side || 'NO').toUpperCase() === 'YES' ? 'YES' : 'NO';
+      const price = b.price != null ? Number(b.price) : Number(side === 'YES' ? q.yes_ask : q.no_ask);
+      if (!(price > 0 && price < 1)) return json(res, { ok: false, error: 'bad price ' + price }, 400);
+      const qty = Math.max(1, Math.floor(Number(b.qty) || 0));
+      if (!qty) return json(res, { ok: false, error: 'qty required' }, 400);
+      const cost = Number((qty * price).toFixed(4));
+      if (cost > dryCash()) return json(res, { ok: false, error: 'cost $' + cost.toFixed(2) + ' exceeds dry cash $' + dryCash().toFixed(2) }, 400);
+      const feeEst = (FEES && FEES.feeFor) ? Number(FEES.feeFor(qty, price).toFixed(4)) : 0;
+      const pos = {
+        id: 'dry-' + crypto.randomBytes(3).toString('hex'),
+        market_id: q.ticker, title: q.title, series: q.series,
+        strategy: 'experiment', side,
+        spot: q.spot_product || null,
+        entry_price: price, qty, cost,
+        fair_at_entry: Number((b.fair != null ? Number(b.fair) : price).toFixed(4)),
+        edge_at_entry: 0, sigma_per_sec: null,
+        strike: q.strike != null ? q.strike : null,
+        horizon: 'experiment',
+        stop_loss: null, take_profit: null,     // OPERATOR LAW: no fee-attached exits, ever
+        mark: price,
+        opened: new Date().toISOString(),
+        close_time: q.close_time,
+        expiration: q.close_time,
+        source: q.source || 'dry', host: q.host || kalshi.LIVE_BASE,
+        bid_at_entry: side === 'YES' ? q.yes_bid : q.no_bid,
+        ask_at_entry: side === 'YES' ? q.yes_ask : q.no_ask,
+        maker_fill: false,
+        fee_est: feeEst,
+        experiment_note: b.note ? String(b.note).slice(0, 200) : null,
+      };
+      state.dry.positions.push(pos);
+      try { laneState('experiment').entries++; } catch (e) { }
+      log('experiment_entry', { market_id: pos.market_id, side, price, qty, cost, fee_est: feeEst, note: pos.experiment_note });
+      try { save(); } catch (e) { }
+      return json(res, {
+        ok: true,
+        position: { id: pos.id, market_id: pos.market_id, side, entry_price: price, qty, cost, fee_est: feeEst, close_time: pos.close_time, upside: Number((qty - cost - feeEst).toFixed(2)) },
+      });
+    } catch (e) {
+      return json(res, { ok: false, error: String(e.message || e) }, 500);
+    }
+  }
   // HARVESTER KILL SWITCH (2026-11-15 win-rate reckoning): its own settled
   // record convicted it — n=348 settled, 35.9% wr, -$33.02, EV -$0.095/ct —
   // bids living in the 0.4-0.6 zone the price-bucket table convicts twice
