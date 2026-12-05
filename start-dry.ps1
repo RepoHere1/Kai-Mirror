@@ -14,12 +14,20 @@ $port = 8787
 # x 0.25 safety = 10 req/s, which leaves the key's budget to the book spending real money.
 # THE PERMANENT FIX is a second Kalshi key for the paper book; until the operator creates
 # one, this throttle is what keeps LIVE able to read its own balance.
-# FAIR SHARE (2026-12-04). Measured truth: this account refills ~17.6 read tokens/s (its own
-# 429 headers say cost=50, reset=2.84), and BOTH books spend from it. DRY at 15 t/s starved
-# LIVE - the real-money book's /portfolio/balance came back HTTP 429 with cash 12 minutes
-# stale. 32 x 0.25 = 8 t/s here plus LIVE's 8 leaves ~1.6 tokens/s of slack, which is what
-# keeps the money book able to read its own balance. Demand was cut to match (mark_batch 5,
-# ladder TTL 300s), because the only real fix for a fixed budget is to spend less of it.
+# FAIR SHARE - CORRECTED TWICE, AND THIS TIME WITH THE RIGHT BUCKET (2026-12-04 22:2x).
+#
+# THERE ARE TWO KALSHI BUCKETS, AND THEY ARE NOT INTERCHANGEABLE:
+#   (a) PORTFOLIO bucket - x-ratelimit-limit 10, cost 10 per signed /portfolio/* read,
+#       reset ~0.5s. This is what makes LIVE's balance read fail with 429, and it is
+#       PER ACCOUNT. DRY cannot touch it: kalshi.js quarantines /portfolio on the live key
+#       ("LIVE-KEY QUARANTINE"), and the paper book has no account of its own.
+#   (b) MARKET/READ bucket - limit 600, cost 50 per filtered /markets ladder, refill
+#       ~17.6 t/s. This is the one "paced out ... needs 50 tokens" is about, and it IS
+#       shared by both books.
+#
+# So the earlier 5 t/s cut was aimed at the wrong bucket: it starved four DRY lanes
+# ("paced out ... has 3.2 after waiting 45s") while changing nothing about LIVE's balance.
+# 8 t/s for DRY + 8 t/s for LIVE = 16 of ~17.6 read tokens/s, which is the fair split.
 # BUCKET 240 keeps the cap at 60 tokens - one whole 50-token ladder read.
 $env:KAI_KALSHI_TPS = '32'
 $env:KAI_KALSHI_BUCKET = '240'
