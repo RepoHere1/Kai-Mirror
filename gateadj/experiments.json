@@ -409,5 +409,27 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "fair-shrink-10pp",
+    "opened_at": "2026-12-05T04:47:23.698Z",
+    "registered_at": "2026-12-05T04:47:23.967Z",
+    "hypothesis": "the brain overstates fair by 10-17pp in every bucket above 0.50 (measured: 0.50-0.60 44.7% vs 55%, 0.60-0.70 51.9% vs 64%, 0.80-0.90 73.3% vs 86%, 0.90+ 79.3% vs 97%) and understates below 0.50 (+8.0pp), so subtracting 0.10 from claimed fair before the gate should lift both win rate and c/ct",
+    "expect": "up",
+    "knobs": {
+      "fair_shrink": "0.10"
+    },
+    "before": {
+      "fair_shrink": "0 (claimed fair taken at face value)"
+    },
+    "note": "",
+    "baseline": {
+      "n": 2508,
+      "cpt": 0.0570695469435122,
+      "wr": 60.88516746411483,
+      "t": 6.067633500445442
+    },
+    "status": "open",
+    "evals": []
   }
 ]

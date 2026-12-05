@@ -120,7 +120,8 @@
     "maker_sigma_min": 0.00003,
     "maker_sigma_max": 0.00008,
     "maker_max_edge": 0.12,
-    "mark_batch": 5
+    "mark_batch": 5,
+    "fair_shrink": 0.1
   },
   "lane_configs": {
     "_comment": "C0 2026-11-16: XRP lane concurrency +1 - its cells are the best in the book (XRP YES@0.4-0.5 100% wr n=21, NO@0.5-0.6 86.8% n=190). Per-lane shallow merge onto state.lane_configs at every boot (version-controlled, survives state accidents - same doctrine as runtime).",

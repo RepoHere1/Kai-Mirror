@@ -2821,7 +2821,15 @@ async function engineTick() {
     // n=51). Entry now requires adjusted − bid >= 3c (clears the ~1.7c fee at
     // these prices). Refused candidates become free shadow rows so their
     // buckets keep learning. the scanner book and the harvester already obey this law.
-    const cal = CALIB.gate({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, minEdge: bandEdgeFloor() });
+    // CALIBRATION SHRINK (2026-12-04, pre-registered as fair-shrink-10pp). Measured across
+    // 3,187 DRY trades: the brain overstates fair by 10-17pp in every bucket above 0.50
+    // (0.50-0.60 realized 44.7% vs 55% claimed, 0.80-0.90 73.3% vs 86%, 0.90+ 79.3% vs 97%)
+    // and UNDERSTATES the cheapest bucket by 8pp. The claimed fair is therefore discounted
+    // before it can justify an entry: the book trades the probability it has evidence for,
+    // not the one the model asserts. runtime.fair_shrink = 0 restores the old behaviour.
+    const _shrink = Number((state.runtime && state.runtime.fair_shrink) || 0);
+    const fairForGate = _shrink > 0 ? Math.max(0.01, fair - _shrink) : fair;
+    const cal = CALIB.gate({ ticker: q.ticker, side, strategy: lane.name, claimed: fairForGate, price, minEdge: bandEdgeFloor() });
     if (!cal.ok) {
       ls.skips++; ls.last_skip = 'calib gate: ' + (cal.reason || 'refused');
       try { CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name, claimed: fair, price, gate: cal }); } catch (e) { }
