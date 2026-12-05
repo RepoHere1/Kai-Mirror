@@ -2,7 +2,7 @@
   "_comment": "LAB CONFIG - 2026-11-15 EVIDENCE FLIP: engine band moved to the proven winner zone 0.60-0.72 (settled: 0.6-0.7 = 80.3% wr, +$14.74, +0.194/ct, n=76; 0.4-0.6 convicted -$17). max_order_dollars raised to speed the sample rate.",
   "runtime": {
     "clip": 20,
-    "min_edge": 0.0005,
+    "min_edge": 0.04,
     "max_price": 0.6,
     "min_price": 0.05,
     "stop_loss": null,
@@ -80,8 +80,8 @@
     "min_kelly": 0.00005,
     "band_policy": {
       "enabled": false,
-      "edge_floor": 0.025,
-      "edge_floor_good": 0.02,
+      "edge_floor": 0.04,
+      "edge_floor_good": 0.04,
       "asset_window_cap": 6
     },
     "min_confidence": 0.1,
@@ -120,7 +120,7 @@
     "maker_sigma_min": 0.00003,
     "maker_sigma_max": 0.00008,
     "maker_max_edge": 0.12,
-    "mark_batch": 5,
+    "mark_batch": 4,
     "fair_shrink": 0.1
   },
   "lane_configs": {

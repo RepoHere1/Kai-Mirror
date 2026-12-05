@@ -1816,7 +1816,34 @@ function riskStakePlan(laneName, price, edge, close_time) {
 
   const e = Number.isFinite(Number(edge)) ? Math.max(0, Number(edge)) : 0;
   const conv = Math.min(convMax, Math.max(0.25, e / refEdge));
-  const perTradeDollars = equity * effPct * conv;
+  // BAND EV ALLOCATION (2026-12-05) - THE FIX FOR A UNIFORM BET ON A NON-UNIFORM EDGE.
+  // The book was spending ~$24.70 on every entry (cost/trade p50) regardless of price, while
+  // its own 1,890 settled post-law trades say the edge per contract differs by a factor of ~20:
+  //      <0.20  +18.41 c/ct     0.50-0.65  +2.26     0.80+   -2.10 (and 88% WR - the trap)
+  //     0.20-0.35 +13.71        0.65-0.80  +1.62
+  //     0.35-0.50  +3.44
+  // Profit PER TRADE tracks it: $22/trade at 0.25-0.35 vs $1.00/trade at 0.65-0.80. So a flat
+  // stake is over-paying the 0.65+ bands (where a 1.48 c/ct fee eats the whole margin) and
+  // under-paying the cheap bands that actually carry the book (the top decile of trades is 121%
+  // of net PnL; the rest is negative).
+  // The weight multiplies the RISK BUDGET, not the bet: cheap high-EV entries get more dollars,
+  // expensive thin-EV entries get fewer. No lane is closed and no band is banned - `certainty`
+  // keeps trading, at the size its band has earned (0.25x). Floor 0.15 so nothing is ever
+  // silenced; ceiling 2.0 so no cell can be handed the account.
+  const bandTable = Array.isArray(rt.band_ev_weights) && rt.band_ev_weights.length
+    ? rt.band_ev_weights
+    : [
+      { max: 0.20, w: 1.60 },
+      { max: 0.35, w: 1.50 },
+      { max: 0.50, w: 1.15 },
+      { max: 0.65, w: 0.85 },
+      { max: 0.80, w: 0.55 },
+      { max: 1.01, w: 0.25 },
+    ];
+  let bandW = 1;
+  for (const b of bandTable) { if (px <= Number(b.max)) { bandW = Number(b.w); break; } }
+  bandW = Math.min(2, Math.max(0.15, Number.isFinite(bandW) ? bandW : 1));
+  const perTradeDollars = equity * effPct * conv * bandW;
 
   const roundRisk = (state.dry.positions || [])
     .filter(p => close_time && p.close_time === close_time)
@@ -1830,6 +1857,7 @@ function riskStakePlan(laneName, price, edge, close_time) {
     qty,
     budget: Number(budget.toFixed(2)),
     conv: Number(conv.toFixed(2)),
+    band_w: Number(bandW.toFixed(2)),
     per_trade: Number(perTradeDollars.toFixed(2)),
     growth: Number(growth.toFixed(2)),
     eff_pct: Number((effPct * 100).toFixed(2)),
@@ -2730,7 +2758,23 @@ async function engineTick() {
     const yesFloor = (String(side).toUpperCase() === 'YES')
       ? Math.max(0, Number(state.runtime.yes_min_edge) || 0)
       : 0;
-    const minEdge = Math.max(lc.min_edge ?? state.runtime.min_edge, lane.minEdgeFloor || 0, yesFloor);
+    // RUNTIME min_edge IS A FLOOR, NOT A FALLBACK (2026-12-05). This read
+    // `Math.max(lc.min_edge ?? runtime.min_edge, ...)`, so a lane's own min_edge (0.02) beat the
+    // global knob - and the global knob was 0.0005, i.e. FIVE HUNDREDTHS OF A CENT. That is not
+    // an edge bar, it is a rounding error, and fee_est charges 1.48 c/ct on the book: every trade
+    // admitted below ~4c of claimed edge was paying the exchange for the privilege.
+    // Measured over 1,890 post-law trades, by realized edge at entry:
+    //     0.00-0.02  -5.77 c/ct  (both halves negative)
+    //     0.02-0.04  +0.04 c/ct  (break-even, halves disagree)
+    //     0.04-0.06  +6.10      0.10-0.15 +7.57      0.15+ +12.15  (all both halves positive)
+    // So the floor is now `max(lane, runtime, laneFloor, yesFloor)` and runtime is 0.04: a lane
+    // may be STRICTER than the book, never looser.
+    const _rtEdge = Number(state.runtime && state.runtime.min_edge);
+    const minEdge = Math.max(
+      Number(lc.min_edge ?? 0) || 0,
+      Number.isFinite(_rtEdge) ? _rtEdge : 0,
+      lane.minEdgeFloor || 0,
+      yesFloor);
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
     
     // LEARN GATE (2026-12-03): the adaptive layer's verdict on THIS cell, read from
