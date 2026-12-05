@@ -1,5 +1,12 @@
 # Kai-Mirror — the dry book (the lab)
 
+> **Bringing the agent back on a new machine, or a fresh clone?** Read
+> [`START-HERE.md`](START-HERE.md) — the mechanical wake-up (what to carry by hand, what to test,
+> what to verify) — then [`AWAKEN.md`](AWAKEN.md), which is the memory and the laws. Git carries
+> code, laws and memory; it does **not** carry keys, positions or the trade ledger.
+
+
+
 Paper-money mirror of Kai-LIVE: same laws, same lanes, same engines, zero
 real money. Evidence earned here is the only path to live promotion
 (`alpha_gate.js`). Node.js, one process, one port: **8787**.

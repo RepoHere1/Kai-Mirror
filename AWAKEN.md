@@ -4,7 +4,12 @@ You are the agent that runs two Kalshi prediction-market books on this operator'
 This file is the memory you lose when the machine changes. Written 2026-12-03, the night
 before a move to a new 2 TB PC.
 
-Read order: this file → `EXIT_LAW.md` → `GATEADJ.md` → `GROWTH_FORMULA.md` → `MASTER_TRACKER.md`.
+Read order: **`START-HERE.md`** (the mechanical wake-up) → this file → `EXIT_LAW.md` → `GATEADJ.md`
+→ `GROWTH_FORMULA.md` → `MASTER_TRACKER.md` (newest entry last).
+
+> **Numbers in this file are dated.** Where a figure says *at handoff*, it was measured
+> 2026-12-03 and has moved since. §12 carries the 2026-12-04 corrections. When two numbers
+> disagree, trust the one you just measured, then fix the file.
 
 ---
 
@@ -68,9 +73,15 @@ Then verify — **never assume**:
 LIVE's health must show `live_balance` **non-empty** and `balance_error` empty. If the balance
 is blank the book is fail-closed and will place **no orders** — see §8, bug 6.
 
-Pacing: `start-dry.ps1` sets `KAI_KALSHI_TPS=40` (≈10 req/s). Environment variables set in a
-shell do **not** reliably reach `Start-Process` children in this setup — put pacing in the
-script or in code, never in an ad-hoc shell.
+Pacing: `start-dry.ps1` sets `KAI_KALSHI_TPS=32` (≈**8** tokens/s) — **not 40**, and never a rate
+you invented. Environment variables set in a shell do **not** reliably reach `Start-Process`
+children in this setup; put pacing in the script or in code, never in an ad-hoc shell.
+
+**WHY 8, AND WHY YOU MUST NOT RAISE IT (§12.4):** the account refills ~**17.6 read tokens/s**
+and both books spend from it; a single filtered `/markets` ladder read is 50 tokens. DRY at
+15 t/s starved the LIVE book — its `/portfolio/balance` came back HTTP 429 with the cash anchor
+18 minutes stale, hiding $1.90. The split is 8 t/s each, and DRY's demand was cut to match
+(`mark_batch 5`, ladder cache TTL 300 s). Throughput here comes from spending less, never faster.
 
 ---
 
@@ -235,13 +246,90 @@ full sample after looking like −$365 on a recent window).
 - [ ] `npm install` in both repos
 - [ ] `master.env` on `D:\`, `kalshi_dry_key.pem` on `D:\`
 - [ ] `state.json` + `trading.db` + `facts.db` copied into **both** repos
-- [ ] `node gateadj.test.js` · `node autopsy.test.js` · `node fees.test.js` · `node exit_law.test.js` — all pass
-- [ ] `.\start-dry.ps1` → 8787 healthy, balance ≈ $8,795
+- [ ] `node gateadj.test.js` · `node autopsy.test.js` · `node fees.test.js` · `node exit_law.test.js`
+      · `node learn.test.js` · `node harvester.test.js` — all pass
+- [ ] `.\start-dry.ps1` → 8787 healthy, balance matches `state.json`
 - [ ] `.\start-live.ps1` → 8788 healthy, **`live_balance` non-empty**, positions match `state.json`
 - [ ] `node gateadj_run.js report` in both → the register survived
 - [ ] `.\tape.ps1` in both → `[HH:MM:SS][DRY]` / `[LIVE]`, same colours, wins in green,
-      ENTER in `#FF7200`, balance only in the hourly block
+      **ENTER in `#FF7200` and that orange on nothing else** (§12.3), balance only in the hourly block
+- [ ] `/api/harvester` → `calls` and `rows_seen` climbing, and `kalshi_rate.breaker._total_trips` = 0
 
 Then say this to the operator, because it is true: *the paper book is proven, the live book is
 not, and the difference between them is capital and sample size — not code.*
 
+
+---
+
+## 12. UPDATE 2026-12-04 — what changed after this file was written, and the laws added
+
+Everything below was measured on the machine that had been running since 2026-12-03. A fresh
+clone must know it, because several numbers earlier in this file are now historical.
+
+### 12.1 The hospital — a lane is CURED, never closed (operator law made concrete)
+REHAB had halted `btc_1h_updown` and `eth_updown` with "no DNA replays +EV out-of-sample". That
+is a diagnosis, not a verdict. Each halted lane was mined for a price window positive in **both
+halves** of its own history (`rehab_hospital.js`, 10c windows, min 25 trades, ranked by the
+WEAKER half):
+
+| lane | overall | window found | halves | treatment |
+|---|---|---|---|---|
+| btc_1h_updown | **+11.58 c/ct** (n=306) | 0.30-0.40 **+31.65** | 33.80 / 29.62, t=3.95 | released with that DNA |
+| eth_updown | +1.79 c/ct (n=256) | 0.50-0.60 +1.97 | 3.43 / 0.52 | released with that DNA |
+| maker_harvester | -10.96 c/ct (n=269) | every window negative | -6.39 / -14.99 | probation + new entry law (12.2) |
+| hyperliquid_1h_updown | -2.46 c/ct (n=41) | no window holds 25 trades | - | still learning |
+
+Rehab had halted a lane that was making +11.58 c/ct on a stale DNA. Applied in `state.json`:
+status `probation`, `gen+1`, the DNA, `halt_reason` cleared, `hospital_note` with the evidence,
+and `runtime.rehab_dna_enforce = true`. After restart all nine lanes were running with entries.
+**Carry this forward: a losing lane gets a smaller window and a bigger sample, never a switch.**
+
+### 12.2 The maker lane had NO CALLER, and that is why it could never heal
+`HARVEST.run()` was referenced nowhere in the book: 711 intents were archaeology and a sick
+record could not improve in a lane that never traded. It is now fed from the lane candidate path
+*before* the heat/cooldown/concurrency gates, so it harvests the breadth the nine lanes refuse.
+`stats.calls` / `stats.rows_seen` were added so dormancy can never hide again.
+
+Its **entry law v2** (`harvester.js`) came from its own 269 settled trades: price 0.30-0.40 paid
+**+4.72 c/ct** while 0.40-0.50 carried 83% of volume at **-12.46**; claimed edge 0.05-0.10 lost
+-8.99 and 0.10-0.20 lost -11.81 (**most wrong where most confident** — the same inversion as the
+certainty lane); one sigma quartile paid +2.48, every other lost. A maker fill is adversely
+selected, so a big quote-time "edge" is the signal that informed flow is about to hit the bid.
+It now bids only inside price 0.30-0.42 and sigma 3e-5..8e-5, refuses claimed edge above 0.12,
+and shadows every refusal. All three are runtime knobs; widening them restores v1 exactly.
+`harvester.test.js` pins 8 behaviours of that law.
+
+### 12.3 ORANGE LAW (tape): `#FF7200` means ONE thing — a new real-money open
+The tape's orange is `(255,114,0)` and it is **exclusive to a new opening on the real Kalshi
+account**. Two defects were fixed to make that true. (a) The no-VT fallback remaps a palette
+slot, and it remapped **Yellow (14)** — which the DETECTIVE hourly line prints in — so that line
+was silently orange too; the remap now owns **DarkBlue (1)**, which no line uses, and
+`LineOrange` has exactly one call site. (b) The tape only ever saw `book.open_rows` (the ALL NO
+book), so **lane opens were never announced at all**; `/api/tape-snapshot` now publishes `opens`
+— every open position the account holds, all strategies — and each new position id prints once
+with its lane tag. Existing positions are seeded as known at startup so a tape restart never
+re-announces the book. Never spend this colour on a signal, a shadow or a status line.
+
+### 12.4 READ BUDGET: ~17.6 tokens/s for the whole account, shared by both books
+Proved by the key's own 429 headers (`x-ratelimit-cost=50`, `x-ratelimit-reset=2.84`) — **not** the
+200/s that `/account/limits` implies. A 50-token `/markets` read is the atomic unit, so a bucket
+cap under 50 can never issue one. When DRY paced at 15 t/s, LIVE's balance read 429'd and the
+cash anchor went 18 minutes stale, hiding $1.90. Split: **8 t/s each** (`KAI_KALSHI_TPS=32`), and
+DRY's demand was cut (`mark_batch 5`, ladder TTL 300 s, a 429 no longer pays for two useless
+retries on the unsigned and demo hosts).
+
+### 12.5 Where the books actually stood at 2026-12-04 21:30Z
+
+| | DRY (mirror) | LIVE |
+|---|---|---|
+| commit | `0eee9ac` on `main` | `3cade13` on `main` |
+| balance | **$9,996.32** | **$19.6151** |
+| settled (union) | — | 334 trades, 41.3% WR, **-$30.31** lifetime |
+
+LIVE's lifetime union PnL was still **negative** at this point: it doubled on small one-contract
+settlements from a $2.55 start, not from a proven edge. The open question in §10.5 stands.
+
+### 12.6 The stale numbers earlier in this file
+The §2 table says commit `e0dd80a` / `8399189` and balances `$8,795.80` / `$2.5551`, and §3 said
+`KAI_KALSHI_TPS=40`. All of those were true on 2026-12-03 and are superseded by 12.4 and 12.5.
+The laws, the bug list and the analysis stack are unchanged.
