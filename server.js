@@ -42,6 +42,7 @@ const conviction = require('./conviction');
 const paperRebaseMod = require('./paper_rebase');
 const calibrationMod = require('./calibration');
 const harvesterMod = require('./harvester');
+const pairQuoteMod = require('./pair_quote');
 const certainty = require('./certainty');
 // EXIT LAW (2026-12-02): we hold to expiry. Every close path calls assertHold() and any
 // non-terminal reason is refused. See exit_law.js and EXIT_LAW.md.
@@ -1172,6 +1173,12 @@ const CALIB = calibrationMod.create({ dbRun, dbAll, dbFile: DB_FILE, log: (k, o)
 // THE HARVESTER (2026-11-04): mass maker-order lane. Posts resting bids only
 // where the empirical ledger pays >= 8c edge with n>=50 proof; TTL-cancels.
 const HARVEST = harvesterMod.create({ CALIB, FILLSIM, getState: () => state, log: (k, o) => { try { log(k, o); } catch (e) {} }, persistTrade });
+// THE TWO-SIDED MAKER (2026-12-05, pre-registered as pair-maker-quote). Rests a bid on BOTH
+// sides of the same market: at yes_bid `yb` and no_bid `nb` a pair costs `yb + nb` and pays
+// exactly $1 at settlement, so both legs filled locks `1 - yb - nb` with no forecast at all.
+// Paper only, judged on settled pairs. Quotes are fed from the certainty scan's own market
+// fetches, so this costs zero extra API reads - which matters because DRY is pacing out.
+const PAIRQ = pairQuoteMod.create({ FILLSIM, getState: () => state, log: (k, o) => { try { log(k, o); } catch (e) {} }, persistTrade });
 // CROSS-BOOK ARB LOGGER (operator order 2026-11-14 "do 1 through 7", #2):
 // Kalshi ladder rungs vs Polymarket same-strike/same-day books, every 60s.
 // LOGS ONLY - never places, posts, or books an order. Evidence first: the
@@ -3218,6 +3225,7 @@ function pumpFills(q) {
       continue;
     }
     if (a.extra && a.extra.harvester) { HARVEST.bookFill(a); continue; }
+    if (a.extra && a.extra.pair_maker) { PAIRQ.bookFill(a); continue; }
   }
 }
 
@@ -3876,6 +3884,7 @@ if (p === '/api/alpha') {
   if (p === '/api/rehab') return json(res, REHAB.report());
   // THE HARVESTER, VISIBLE: resting-order stats, fill rate, settled EV.
   if (p === '/api/harvester') return json(res, HARVEST.snapshot());
+  if (p === '/api/pair-maker') return json(res, PAIRQ.snapshot());
   // HARVESTER KILL SWITCH (2026-11-15 win-rate reckoning): its own settled
   // record convicted it — n=348 settled, 35.9% wr, -$33.02, EV -$0.095/ct —
   // bids living in the 0.4-0.6 zone the price-bucket table convicts twice
@@ -4678,7 +4687,7 @@ async function scanPool(items, limit, fn) {
 async function scanCertaintyCandidates(cfgIn) {
   const cfg = cfgIn || certaintyCfg();
   const t0 = Date.now();
-  const out = { at: new Date().toISOString(), cfg, candidates: [], seen: [], scanned: 0, notes: [] };
+  const out = { at: new Date().toISOString(), cfg, candidates: [], seen: [], scanned: 0, notes: [], quotes: [] };
   const coins = (cfg.assets && cfg.assets.length)
     ? CERTAINTY_COINS.filter(c => cfg.assets.indexOf(c.asset) >= 0)
     : CERTAINTY_COINS;
@@ -4709,6 +4718,25 @@ async function scanCertaintyCandidates(cfgIn) {
         scanned++;
         // An INITIALIZED market has floor_strike 0 - it is not a strike, it is
         // \"not set yet\". Trading against it would be nonsense.
+        // QUOTE CAPTURE FOR THE TWO-SIDED MAKER (2026-12-05): the scan already has both sides
+        // of every book in flight, so the pair quoter costs zero extra reads. Pairing does not
+        // need a strike - a binary pays $1 whichever side wins - so this is collected before the
+        // strike filter, and only for markets that are open and unpriced.
+        // FIELD SHAPES DIFFER: the raw /markets objects carry yes_bid_dollars / no_bid_dollars,
+        // while mapped quotes carry yes_bid / no_bid (sometimes in cents). The first version read
+        // only yes_bid and therefore captured NOTHING - visible as scans=12, quoted=0,
+        // refused_thin=0, which is the signature of an empty list rather than a thin book.
+        const _pickPx = (a, b) => {
+          const v = (q[a] != null ? q[a] : q[b]);
+          const x = Number(v);
+          if (!Number.isFinite(x) || x <= 0) return null;
+          return x > 1.5 ? x / 100 : x;      // cents -> dollars
+        };
+        const _yb = _pickPx('yes_bid', 'yes_bid_dollars');
+        const _nb = _pickPx('no_bid', 'no_bid_dollars');
+        if (_yb != null && _nb != null && q.close_time) {
+          out.quotes.push({ ticker: q.ticker, yes_bid: _yb, no_bid: _nb, close_time: q.close_time });
+        }
         if (q.strike == null || !(q.strike > 0)) { seen.push({ ticker: q.ticker, why: 'strike not set (market not open yet)' }); continue; }
         const tau = (new Date(q.close_time).getTime() - Date.now()) / 1000;
         if (tau < cfg.min_tau_sec - 30 || tau > cfg.max_tau_sec + 60) {
@@ -4825,6 +4853,8 @@ async function runCertaintyPass() {
   try { scan = await scanCertaintyCandidates(cfg); }
   catch (e) { ls.skips++; ls.last_skip = 'scan failed: ' + String(e.message || e).slice(0, 120); return; }
   ls.last_scan = { at: scan.at, scanned: scan.scanned, candidates: scan.candidates.length };
+  // THE TWO-SIDED MAKER runs on the quotes this pass already paid for (2026-12-05).
+  try { PAIRQ.run(scan.quotes); } catch (e) { }
   if (Array.isArray(scan.z_survivors)) CERTAINTY_Z_SURVIVORS = scan.z_survivors;
   // LEDGER: record what we SAW, traded or not. A refused candidate that would
   // have won is as informative as one we took.
@@ -5751,14 +5781,22 @@ setInterval(() => { try { shadowFastSettle(); } catch (e) { } }, 30000);
 // call/min each, kalshi.js paces internally. Verdict before action: some
 // zombies will settle RED (Nov-10 daily NOs) - truth beats a fake "open".
 async function harvesterSettleSweep() {
-  if (!HARVEST || !state.harvester || !Array.isArray(state.harvester.positions)) return;
-  const tickers = Array.from(new Set(state.harvester.positions.map(p => p.market_id)));
+  // Also sweeps the two-sided maker's legs: both are paper maker lanes that settle from a real
+  // Kalshi result, and a leg left unsettled would hold capital and depress the ledger forever.
+  const hT = (HARVEST && state.harvester && Array.isArray(state.harvester.positions))
+    ? state.harvester.positions.map(p => p.market_id) : [];
+  const pT = (state.pair_maker && Array.isArray(state.pair_maker.legs))
+    ? state.pair_maker.legs.map(p => p.market_id) : [];
+  const tickers = Array.from(new Set(hT.concat(pT)));
+  if (!tickers.length) return;
   for (const t of tickers) {
     try {
       const q = await quoteForTicker(t);
       if (q && (q.result === 'yes' || q.result === 'no')) {
         const resultYes = q.result === 'yes';
-        const nH = HARVEST.settleResult(t, resultYes);
+        const nH = HARVEST ? HARVEST.settleResult(t, resultYes) : 0;
+        let nP = 0;
+        try { nP = PAIRQ.settleResult(t, resultYes); } catch (e) { }
         let nS = 0;
         try { nS = CALIB.settleResult(t, resultYes, 'kalshi'); } catch (e) { }
         if (nH > 0 || nS > 0) log('harvester_zombie_settled', { market_id: t, positions: nH, shadows: nS, result: q.result });

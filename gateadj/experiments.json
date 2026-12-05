@@ -451,5 +451,27 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "pair-maker-quote",
+    "opened_at": "2026-12-05T18:27:59.473Z",
+    "registered_at": "2026-12-05T18:27:59.624Z",
+    "hypothesis": "resting a bid on BOTH sides of a binary locks 1 - (yes_bid + no_bid) when both legs fill, with no forecast; if the pair-lock rate stays high enough that paired PnL exceeds unpaired loss, two-sided maker quoting is a real premium-collecting edge rather than adverse selection",
+    "expect": "up",
+    "knobs": {
+      "pair_quote.min_pair_edge": "0.05",
+      "max_markets": "8",
+      "ttl": "120s"
+    },
+    "before": {},
+    "note": "paper only until settled pairs clear t>=2 with both halves agreeing",
+    "baseline": {
+      "n": 2770,
+      "cpt": 0.059537412213595,
+      "wr": 60.36101083032491,
+      "t": 6.615282496939908
+    },
+    "status": "open",
+    "evals": []
   }
 ]
